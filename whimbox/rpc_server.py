@@ -927,6 +927,11 @@ async def _dispatch(method: str, params: Dict[str, Any]) -> Any:
             _notify("event.session.state", session)
         return {"ok": True}
 
+    if method == "bg.status":
+        from whimbox.task.minigame_task.shuttle_adventure_task import get_bg_status
+
+        return get_bg_status()
+
     if method == "task.run":
         session_id = params.get("session_id")
         tool_id = params.get("tool_id")

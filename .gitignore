@@ -161,3 +161,9 @@ assets/map_mask/labels.local.json
 assets/map_mask/points.local.json
 assets/map_mask/points.*.local.json
 assets/map_mask/viewport_calibration.json
+
+# 本地测试截图输出（体积大，不入库）
+tests/*_out/
+
+# WorkBuddy 项目数据
+.workbuddy/
