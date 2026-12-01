@@ -18,5 +18,4 @@ def select_energy_count(count: int | str, *, material: bool = False) -> None:
         return
     plus_y = 470 if material else 528
     for _ in range(count - 1):
-        itt.move_and_click((1062, plus_y), anchor=ANCHOR_CENTER, delay=0.04)
-        time.sleep(0.2)
+        itt.move_and_click((1062, plus_y), anchor=ANCHOR_CENTER, delay=0.2)
