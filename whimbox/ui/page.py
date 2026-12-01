@@ -9,9 +9,10 @@ from whimbox.ui.ui_assets import AreaPageTitleFeature
 class UIPage():
     parent = None
 
-    def __init__(self, check_icon: Union[ImgIcon, Text, List]):
+    def __init__(self, check_icon: Union[ImgIcon, Text, List], enter_delay: float = 0.0):
         self.links = {}
         self.name = get_name_from_caller(depth=2)
+        self.enter_delay = max(0.0, float(enter_delay))
         self.check_icon_list = []
         if isinstance(check_icon, List):
             self.check_icon_list = check_icon
@@ -54,10 +55,11 @@ class UIPage():
         self.check_icon_list.append(check_icon)
 
 class TitlePage(UIPage):
-    def __init__(self, title: str):
+    def __init__(self, title: str, enter_delay: float = 0.0):
         self.name = get_name_from_caller(depth=2)
         self.title = title
         self.links = {}
+        self.enter_delay = max(0.0, float(enter_delay))
 
     def is_current_page(self, itt, cap=None):
         return itt.ocr_single_line(area=AreaPageTitleFeature, hsv_limit=([0, 0, 220], [179, 35, 255])) == self.title
