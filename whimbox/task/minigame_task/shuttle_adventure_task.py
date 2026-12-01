@@ -24,6 +24,7 @@ from typing import Any
 from whimbox.common.handle_lib import HANDLE_OBJ
 from whimbox.common.logger import logger
 from whimbox.interaction.bg_color import WindowPixelProbe
+from whimbox.interaction.bg_cursor_guard import CursorGuard
 from whimbox.interaction.bg_dialogue_start import find_start_game_option
 from whimbox.interaction.bg_failure_recovery import click_at_window, find_exit_button
 from whimbox.interaction.bg_input import post_key_bg
@@ -118,6 +119,7 @@ def get_bg_status() -> dict[str, object]:
             "hwnd": 0,
             "pid": 0,
             "dry_run": False,
+            "cursor_restores": 0,
         }
     return task.get_progress()
 
@@ -150,6 +152,7 @@ class ShuttleAdventureTask(TaskTemplate):
         fail_wait_sec: float = FAIL_WAIT_SEC,
         recovery_click: bool = True,
         handle_first_dialogue: bool = True,
+        cursor_guard: bool = True,
         **_: Any,
     ):
         super().__init__(session_id=session_id, name="shuttle_adventure_bg")
@@ -168,6 +171,9 @@ class ShuttleAdventureTask(TaskTemplate):
         self.fail_wait_sec = max(5.0, float(fail_wait_sec))
         self.recovery_click = bool(recovery_click)
         self.handle_first_dialogue = bool(handle_first_dialogue)
+        self.cursor_guard_enabled = bool(cursor_guard)
+        self._cursor_guard: CursorGuard | None = None
+        self.cursor_restores = 0
         self.failed_rounds = 0
         self._wait_next_since: float | None = None
 
@@ -298,6 +304,7 @@ class ShuttleAdventureTask(TaskTemplate):
             "hwnd": self.hwnd,
             "pid": self.pid,
             "dry_run": self.dry_run,
+            "cursor_restores": self.cursor_restores,
         }
 
     # ------------------------------------------------------------------ utils
@@ -535,12 +542,35 @@ class ShuttleAdventureTask(TaskTemplate):
     # ------------------------------------------------------------- task steps
     @register_step("后台挂机：穿梭大冒险")
     def run_loop(self):
+        self._start_cursor_guard()
         self._sample_thread = threading.Thread(
             target=self._sample_loop, name="bg-pixel-sampler", daemon=True
         )
         self._sample_thread.start()
         self._loop()
         return None
+
+    def _start_cursor_guard(self) -> None:
+        """Undo the mini-game's one-per-round cursor teleport (see bg_cursor_guard)."""
+        if not self.cursor_guard_enabled or self.dry_run:
+            self._event("CURSOR_GUARD_SKIPPED", "disabled or dry_run")
+            return
+        try:
+            guard = CursorGuard(self.hwnd, self._on_cursor_restore)
+        except Exception as exc:  # window gone / client rect unavailable
+            logger.warning(f"光标守卫启动失败: {exc}")
+            self._event("CURSOR_GUARD_FAILED", str(exc))
+            return
+        guard.start()
+        self._cursor_guard = guard
+        self._event("CURSOR_GUARD", f"center={guard.center}")
+        self._notify(
+            f"光标记卫已开启（视口中心 {guard.center[0]},{guard.center[1]}，跳变即回正）"
+        )
+
+    def _on_cursor_restore(self, back: tuple[int, int], jumped: tuple[int, int]) -> None:
+        self.cursor_restores += 1
+        self._event("CURSOR_RESTORED", f"{jumped}->{back}")
 
     # ------------------------------------------------------------- ending
     def _run_ending_actions(self) -> None:
@@ -587,6 +617,10 @@ class ShuttleAdventureTask(TaskTemplate):
         """
         global _ACTIVE_TASK
         self.stop_flag.set()
+        if self._cursor_guard:
+            self._cursor_guard.stop()
+            self._cursor_guard.join(timeout=1.0)
+            self._cursor_guard = None
         if self._sample_thread and self._sample_thread.is_alive():
             self._sample_thread.join(timeout=2.0)
         self._probe.close()
