@@ -34,9 +34,12 @@ def _normalize_realm_targets(realm_target):
 
 
 class WeeklyRealmTask(TaskTemplate):
-    def __init__(self, session_id):
+    def __init__(self, session_id, realm_target=None, enter_from_same_realm=False):
         super().__init__(session_id=session_id, name="weekly_realm_task")
-        realm_target = global_config.get("OneDragon", "realm_target")
+        self.enter_from_same_realm = enter_from_same_realm
+        self.target_overridden = realm_target is not None
+        if realm_target is None:
+            realm_target = global_config.get("OneDragon", "realm_target")
         self.realm_target = _normalize_realm_targets(realm_target)
         self.bless_sparkle_full = False
 
@@ -45,6 +48,8 @@ class WeeklyRealmTask(TaskTemplate):
         if len(self.realm_target) == 0:
             self.update_task_result(status=STATE_TYPE_SUCCESS, message="已设置不做周本，跳过")
             return STEP_NAME_FINISH
+        if self.enter_from_same_realm:
+            return
         ui_control.goto_page(page_daily_task)
         weekly_count_str = itt.ocr_single_line(AreaWeeklyCountText)
         try:
@@ -54,7 +59,9 @@ class WeeklyRealmTask(TaskTemplate):
             self.log_to_gui(f"每周幻境完成情况: {finished_count}/{total_count}")
         except:
             raise Exception(f"每周幻境完成数量识别异常:{weekly_count_str}")
-        if finished_count < total_count and finished_count < len(self.realm_target):
+        if finished_count < total_count and (
+            self.target_overridden or finished_count < len(self.realm_target)
+        ):
             return
         else:
             return "step4"

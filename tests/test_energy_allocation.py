@@ -1,0 +1,128 @@
+import copy
+import json
+import os
+import tempfile
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from whimbox.common.energy_allocation import (
+    DEFAULT_ITEMS, DEFAULT_MATERIAL_COST, material_cost_options,
+    normalize_energy_items, normalize_material_cost,
+)
+from whimbox.task.daily_task import energy_count
+from whimbox.task.daily_task.all_in_one_task import AllInOneTask, STEP_RESULT_SUCCESS
+from whimbox.task.daily_task.zhaoxi_task import ZhaoxiTask
+from whimbox.task.task_template import TaskResult
+from whimbox.config.config import GlobalConfig
+
+
+class EnergyAllocationTests(unittest.TestCase):
+    def test_default_items(self):
+        self.assertEqual(normalize_energy_items(DEFAULT_ITEMS), DEFAULT_ITEMS)
+
+    def test_fixed_prefix_cannot_move(self):
+        items = copy.deepcopy(DEFAULT_ITEMS)
+        items[0], items[1] = items[1], items[0]
+        with self.assertRaises(ValueError):
+            normalize_energy_items(items)
+
+    def test_remaining_only_last(self):
+        items = copy.deepcopy(DEFAULT_ITEMS)
+        items.append({"id": "extra", "type": "bless", "enabled": True,
+                      "target": "福鸣之井", "count": 1})
+        with self.assertRaises(ValueError):
+            normalize_energy_items(items)
+        items[3]["count"] = 2
+        self.assertEqual(normalize_energy_items(items)[-1]["target"], "福鸣之井")
+
+    def test_special_limits(self):
+        items = copy.deepcopy(DEFAULT_ITEMS)
+        items[0]["count"] = 2
+        with self.assertRaises(ValueError):
+            normalize_energy_items(items)
+        items[0]["count"] = 1
+        items[1]["count"] = 4
+        with self.assertRaises(ValueError):
+            normalize_energy_items(items)
+
+    def test_material_cost_is_single_valid_choice(self):
+        options = material_cost_options()
+        self.assertEqual(options[0], DEFAULT_MATERIAL_COST)
+        self.assertIn("星荧草", options)
+        self.assertEqual(normalize_material_cost("星荧草"), "星荧草")
+        with self.assertRaises(ValueError):
+            normalize_material_cost(["星荧草", "纽扣松果"])
+        with self.assertRaises(ValueError):
+            normalize_material_cost("不存在的材料")
+
+    def test_legacy_material_migration_keeps_custom_primary_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config_file = os.path.join(directory, "config.json")
+            with open(config_file, "w", encoding="utf-8") as file:
+                json.dump({"OneDragon": {
+                    "jihua_most": {"value": "false"},
+                    "jihua_cost": {"value": "纽扣松果"},
+                    "jihua_cost_2": {"value": "星荧草"},
+                }}, file)
+            config = object.__new__(GlobalConfig)
+            config.config_file = config_file
+            with patch("whimbox.config.config.CONFIG_PATH", directory):
+                config._update_user_config()
+            with open(config_file, encoding="utf-8") as file:
+                migrated = json.load(file)
+            self.assertEqual(migrated["OneDragonEnergyAllocation"]["material_cost"]["value"], "纽扣松果")
+            self.assertNotIn("jihua_cost_2", migrated["OneDragon"])
+
+    def test_challenge_count_uses_plus_button(self):
+        with patch.object(energy_count.itt, "move_and_click") as click:
+            energy_count.select_energy_count(3)
+        self.assertEqual(click.call_count, 2)
+        self.assertEqual(click.call_args.args[0], (1062, 528))
+
+    def test_material_remaining_uses_max_button(self):
+        with patch.object(energy_count, "wait_until_appear_then_click", return_value=True) as click:
+            energy_count.select_energy_count("remaining", material=True)
+        click.assert_called_once_with(energy_count.ButtonJihuaNumMax)
+
+    def test_zhaoxi_reward_is_claimed_after_remaining_energy(self):
+        task = object.__new__(AllInOneTask)
+        task.session_id = "test"
+        task.energy_items = copy.deepcopy(DEFAULT_ITEMS)
+        task.energy_items[0]["enabled"] = False
+        task.default_step_states = {}
+        task.bless_sparkle_full = False
+        task.need_stop = lambda: False
+        messages = []
+        task.log_to_gui = lambda message: messages.append(message)
+        calls = []
+
+        def fake_task(kind, **kwargs):
+            calls.append((kind, kwargs))
+            return SimpleNamespace(task_run=lambda: TaskResult())
+
+        with patch("whimbox.task.daily_task.MonsterTask", side_effect=lambda **kwargs: fake_task("monster", **kwargs)), \
+             patch("whimbox.task.daily_task.ZhaoxiTask", side_effect=lambda **kwargs: fake_task("zhaoxi", **kwargs)), \
+             patch("whimbox.task.daily_task.JihuaTask", side_effect=lambda **kwargs: fake_task("material", **kwargs)):
+            task.step_energy_allocation()
+
+        self.assertEqual([kind for kind, _ in calls], ["monster", "zhaoxi", "material", "zhaoxi"])
+        self.assertEqual([kwargs.get("reward_phase") for kind, kwargs in calls if kind == "zhaoxi"],
+                         ["prepare", "claim"])
+        self.assertIn("体力分配：无畏心芒 3次", messages)
+        self.assertIn("体力分配：闪亮泡泡 消耗剩余能量", messages)
+        self.assertEqual(task.default_step_states["step_energy_allocation"], STEP_RESULT_SUCCESS)
+
+    def test_zhaoxi_prepare_skips_reward_when_score_is_full(self):
+        task = object.__new__(ZhaoxiTask)
+        task.reward_phase = "prepare"
+        task.energy_allocation_mode = True
+        task.log_to_gui = lambda message: None
+        with patch("whimbox.task.daily_task.zhaoxi_task.ui_control.goto_page"), \
+             patch("whimbox.task.daily_task.zhaoxi_task.get_daily_score", return_value=500):
+            self.assertEqual(task.step1(), "step6")
+        self.assertEqual(task.step4(), "step6")
+
+
+if __name__ == "__main__":
+    unittest.main()

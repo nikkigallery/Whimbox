@@ -92,8 +92,10 @@ zxxy_task_info_list = [
 
 
 class ZhaoxiTask(TaskTemplate):
-    def __init__(self, session_id):
+    def __init__(self, session_id, energy_allocation_mode=False, reward_phase="all"):
         super().__init__(session_id=session_id, name="zhaoxi_task")
+        self.energy_allocation_mode = energy_allocation_mode
+        self.reward_phase = reward_phase
         self.current_score = 0
         self.need_cost_energy = 0
         self.done_task_names = []
@@ -110,13 +112,17 @@ class ZhaoxiTask(TaskTemplate):
 
     @register_step("检查朝夕心愿完成情况")
     def step1(self):
+        if self.reward_phase == "claim":
+            return "step5"
         ui_control.goto_page(page_daily_task)
         try:
             self.current_score = get_daily_score(AreaZxxyScore)
         except:
             self.current_score = 0
         if self.current_score == 500:
-            return "step4"
+            if self.reward_phase == "prepare":
+                return "step6"
+            return "step5" if self.energy_allocation_mode else "step4"
         else:
             self.log_to_gui(f"朝夕心愿完成度：{self.current_score}/500")
             return
@@ -208,6 +214,10 @@ class ZhaoxiTask(TaskTemplate):
                 break
             task_name = task['task_name']
             if task_name in task_dict:
+                if self.energy_allocation_mode and task_name in (
+                    DAILY_TASK_COST_ENERGY, DAILY_TASK_GET_BLESS, DAILY_TASK_JIHUA, DAILY_TASK_MONSTER
+                ):
+                    continue
                 if task_name == DAILY_TASK_COST_ENERGY:
                     energy_cost = global_config.get("OneDragon", "energy_cost")
                     if energy_cost == "不消耗剩余体力":
@@ -226,6 +236,9 @@ class ZhaoxiTask(TaskTemplate):
     
     @register_step("消耗剩余体力")
     def step4(self):
+        if self.energy_allocation_mode:
+            self.log_to_gui("体力由一条龙体力分配流程统一管理")
+            return "step6" if self.reward_phase == "prepare" else None
         energy_cost = global_config.get("OneDragon", "energy_cost")
         if energy_cost == "不消耗剩余体力":
             self.log_to_gui("已设置不消耗剩余体力，跳过")
@@ -260,6 +273,8 @@ class ZhaoxiTask(TaskTemplate):
         self.log_to_gui(f"朝夕心愿最终完成度：{score}/500")
         if score != 500:
             self.update_task_result(status=STATE_TYPE_FAILED, message="朝夕心愿未完成")
+            if self.reward_phase == "claim":
+                return "step6"
         else:
             self.update_task_result(message="朝夕心愿已完成")
         ui_control.goto_page(page_zxxy)
