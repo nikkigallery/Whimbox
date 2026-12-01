@@ -210,16 +210,30 @@ class AutoPathTask(TaskTemplate):
         if self.jump_controller:
             self.current_game_move_mode, rate = get_move_mode_in_game(ret_rate=True)
             if self.current_game_move_mode == MOVE_MODE_WALK:
+                if self.jump_controller.needs_third_press is None and not self.jump_controller.is_jumping():
+                    # 先在原地试跳两次，按落地时间识别当前套装的漂浮按键数。
+                    # 探测期间不能继续按前进，否则可能在路线边缘掉落。
+                    self.stop_move()
+                    generation = task_resume_generation()
+                    if not self.jump_controller.detect_third_press(
+                        cancelled=lambda: self.need_stop() or task_resume_generation() != generation
+                    ):
+                        return
+                    self.current_game_move_mode, rate = get_move_mode_in_game(ret_rate=True)
+                    if self.current_game_move_mode != MOVE_MODE_WALK:
+                        return
                 logger.debug(f"change to jump, rate: {rate}")
-                # 游戏中二段跳瞬间，会出现一帧WALK状态的图标，所以这里还要判断连续两帧都是WALK，避免误判
-                if self.jump_controller.is_double_jumping() \
-                    and self.jump_controller.double_jump_begin_time \
-                    and time.time() - self.jump_controller.double_jump_begin_time > 0.2:
+                # 漂浮期间可能短暂出现 WALK 图标；第三按准备阶段绝不能清除状态。
+                if self.jump_controller.is_float_jumping() \
+                    and self.jump_controller.float_begin_time \
+                    and time.time() - self.jump_controller.float_begin_time > 0.2:
                         self.jump_controller.clear_jump_state()
                 self.jump_controller.start_jump()
             # 如果游戏中是跳跃图标，但是控制器不在跳跃，就说明被什么机制弹起来了或是下落中，触发一下二段跳
             elif self.current_game_move_mode == MOVE_MODE_JUMP and (not self.jump_controller.is_jumping()):
-                self.jump_controller._start_double_jump()
+                frame = itt.capture()
+                if frame is not None and not lightspot_jump_ready(frame):
+                    self.jump_controller._start_double_jump()
 
     def change_to_walk(self):
         """切换到行走模式"""
@@ -227,6 +241,8 @@ class AutoPathTask(TaskTemplate):
             self.current_game_move_mode, rate = get_move_mode_in_game(ret_rate=True)
             if self.current_game_move_mode == MOVE_MODE_JUMP:
                 logger.debug(f"change to walk, rate: {rate}")
+                if self.jump_controller.is_float_jumping():
+                    self.stop_move()
                 self.jump_controller.stop_jump()
             # 有可能游戏中已经落地了，但是脚本中还记录当前为跳跃状态，所以强制清除跳跃
             elif self.current_game_move_mode == MOVE_MODE_WALK and self.jump_controller.is_jumping():
@@ -387,9 +403,11 @@ class AutoPathTask(TaskTemplate):
                     raise Exception("卡住15秒了")
                 elif stuck_time > 5 and (not self.has_try_break_stuck):
                     self.log_to_gui("卡住5秒了，尝试跳一下", is_loading=True)
-                    self.jump_controller.stop_jump()
                     self.move_controller.stop_move_ahead()
-                    self.jump_controller.try_little_jump()
+                    self.jump_controller.stop_jump()
+                    if not self.jump_controller.try_little_jump():
+                        self.has_try_break_stuck = True
+                        return False
                     time.sleep(1)
                     self.move_controller.start_simple_move_ahead(1)
                     self.jump_controller.start_jump()
@@ -771,7 +789,7 @@ class AutoPathTask(TaskTemplate):
 
 if __name__ == "__main__":
     # task = AutoPathTask(session_id="debug", path_name="测试卡住2", should_magnet=False)
-    task = AutoPathTask(session_id="debug", path_name="example5_钓鱼测试")
+    task = AutoPathTask(session_id="debug", path_name="星海拾光_星光结晶收集_晶簇之谷")
     task_result = task.task_run()
     print(task_result.to_dict())
 
