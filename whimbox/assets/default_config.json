@@ -120,22 +120,6 @@
             "value": "闪亮泡泡",
             "description": "激化幻境的默认兑换目标"
         },
-        "jihua_most": {
-            "value": "false",
-            "description": "激化幻境消耗数量最多的材料（勾选后将无视其他消耗材料设置）"
-        },
-        "jihua_cost": {
-            "value": "星荧草",
-            "description": "激化幻境的默认消耗材料"
-        },
-        "jihua_cost_2": {
-            "value": "纽扣松果",
-            "description": "激化幻境的默认消耗材料，备选1"
-        },
-        "jihua_cost_3": {
-            "value": "小棉菊",
-            "description": "激化幻境的默认消耗材料，备选2"
-        },
         "bless_target": {
             "value": "巨蛇遗迹试炼",
             "description": "祝福闪光幻境的默认目标"
@@ -167,6 +151,21 @@
             "description": "奇迹之冠巅峰赛兑换目标"
         }
     },
+    "OneDragonEnergyAllocation": {
+        "material_cost": {
+            "value": "数量最多的材料",
+            "description": "素材激化幻境消耗材料"
+        },
+        "items": {
+            "value": [
+                {"id": "weekly", "type": "weekly", "enabled": true, "target": "创造的空洞", "count": 1},
+                {"id": "monster", "type": "monster", "enabled": true, "target": "无畏心芒", "count": 3},
+                {"id": "zhaoxi", "type": "zhaoxi", "enabled": true, "target": "", "count": 1},
+                {"id": "material", "type": "material", "enabled": true, "target": "闪亮泡泡", "count": "remaining"}
+            ],
+            "description": "一条龙体力分配顺序"
+        }
+    },
     "OneDragonDefaultSteps": {
         "step_dig": {
             "value": "true",
@@ -176,13 +175,9 @@
             "value": "true",
             "description": "家园日常，钓星+点赞+收集星实"
         },
-        "step_weekly_realm": {
+        "step_energy_allocation": {
             "value": "true",
-            "description": "周本"
-        },
-        "step_zhaoxi": {
-            "value": "true",
-            "description": "完成朝夕心愿+消耗体力"
+            "description": "体力分配与朝夕心愿"
         },
         "step_xinghai_run": {
             "value": "true",

@@ -6,6 +6,10 @@ import time
 from typing import Any, Dict
 
 from whimbox.common.custom_flow import get_custom_flow_state, save_custom_flow_state
+from whimbox.common.energy_allocation import (
+    DEFAULT_ITEMS, DEFAULT_MATERIAL_COST, energy_options, material_cost_options,
+    normalize_energy_items, normalize_material_cost,
+)
 from whimbox.common.path_lib import ASSETS_PATH
 from whimbox.common.scripts_manager import scripts_manager
 from whimbox.config.config import global_config
@@ -18,7 +22,6 @@ from whimbox.weixin_service import weixin_service
 from whimbox.rpc_common import UNHANDLED
 
 _setting_options_cache: Dict[str, Any] | None = None
-_material_options_cache: list[str] | None = None
 _last_map_mask_window_refresh = 0.0
 
 
@@ -84,6 +87,34 @@ def handle_script_method(method: str, params: Dict[str, Any]) -> Any:
 
 
 def handle_config_method(method: str, params: Dict[str, Any]) -> Any:
+    if method == "one_dragon.energy.get":
+        raw = global_config.get("OneDragonEnergyAllocation", "items", DEFAULT_ITEMS)
+        try:
+            items = normalize_energy_items(raw)
+        except ValueError:
+            items = normalize_energy_items(DEFAULT_ITEMS)
+        try:
+            material_cost = normalize_material_cost(global_config.get(
+                "OneDragonEnergyAllocation", "material_cost", DEFAULT_MATERIAL_COST
+            ))
+        except ValueError:
+            material_cost = DEFAULT_MATERIAL_COST
+        return {"items": items, "material_cost": material_cost,
+                "options": {**energy_options(), "material_cost": material_cost_options()}}
+
+    if method == "one_dragon.energy.update":
+        if "items" not in params and "material_cost" not in params:
+            raise ValueError("没有要保存的体力分配配置")
+        items = normalize_energy_items(params["items"]) if "items" in params else None
+        material_cost = normalize_material_cost(params["material_cost"]) if "material_cost" in params else None
+        if items is not None:
+            global_config.set("OneDragonEnergyAllocation", "items", items)
+        if material_cost is not None:
+            global_config.set("OneDragonEnergyAllocation", "material_cost", material_cost)
+        if not global_config.save():
+            raise ValueError("保存体力分配失败")
+        return {"ok": True}
+
     if method == "config.get":
         path = params.get("path", "OneDragon")
         value = _get_config_value(path)
@@ -94,7 +125,6 @@ def handle_config_method(method: str, params: Dict[str, Any]) -> Any:
         if section not in DEFAULT_CONFIG:
             raise ValueError(f"config section not found: {section}")
         setting_options = _load_setting_options()
-        material_options = _load_material_options()
         items = []
         for key, item in DEFAULT_CONFIG.get(section, {}).items():
             value = item.get("value")
@@ -105,8 +135,6 @@ def handle_config_method(method: str, params: Dict[str, Any]) -> Any:
             }
             if key in setting_options:
                 meta_item["options"] = setting_options.get(key, [])
-            if key in ("jihua_cost", "jihua_cost_2", "jihua_cost_3"):
-                meta_item["options"] = material_options
             items.append(meta_item)
         return {"section": section, "items": items}
 
@@ -348,20 +376,6 @@ def _load_setting_options() -> Dict[str, Any]:
     except Exception:
         _setting_options_cache = {}
     return _setting_options_cache
-
-
-def _load_material_options() -> list[str]:
-    global _material_options_cache
-    if _material_options_cache is not None:
-        return _material_options_cache
-    try:
-        path = os.path.join(ASSETS_PATH, "material.json")
-        with open(path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        _material_options_cache = list(data.keys())
-    except Exception:
-        _material_options_cache = []
-    return _material_options_cache
 
 
 def _infer_config_type(value: Any) -> str:

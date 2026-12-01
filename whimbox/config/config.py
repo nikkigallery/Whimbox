@@ -47,6 +47,36 @@ class GlobalConfig:
             # 如果配置存在，就检查新增的默认配置项
             with open(self.config_file, 'r', encoding='utf-8') as f:
                 user_config = json.load(f)
+
+            had_material_cost = "material_cost" in user_config.get("OneDragonEnergyAllocation", {})
+            if "OneDragonEnergyAllocation" not in user_config:
+                from copy import deepcopy
+                allocation = deepcopy(DEFAULT_CONFIG["OneDragonEnergyAllocation"])
+                old_steps = user_config.get("OneDragonDefaultSteps", {})
+                for item, old_key in ((allocation["items"]["value"][0], "step_weekly_realm"),
+                                      (allocation["items"]["value"][2], "step_zhaoxi")):
+                    old_enabled = old_steps.get(old_key, {}).get("value", "true")
+                    item["enabled"] = str(old_enabled).lower() in ("true", "1", "yes", "on")
+                user_config["OneDragonEnergyAllocation"] = allocation
+
+            # 旧版默认选“星荧草”；新版默认改为“数量最多的材料”。
+            # 只迁移用户明确改过的单项材料，旧的两项备选不再生效。
+            allocation = user_config["OneDragonEnergyAllocation"]
+            if not had_material_cost:
+                old_dragon = user_config.get("OneDragon", {})
+                old_most = old_dragon.get("jihua_most", {}).get("value", "false")
+                old_material = old_dragon.get("jihua_cost", {}).get("value", "星荧草")
+                from whimbox.common.energy_allocation import normalize_material_cost
+                material_cost = DEFAULT_CONFIG["OneDragonEnergyAllocation"]["material_cost"]["value"]
+                if str(old_most).lower() not in ("true", "1", "yes", "on") and old_material != "星荧草":
+                    try:
+                        material_cost = normalize_material_cost(old_material)
+                    except ValueError:
+                        pass
+                allocation["material_cost"] = {
+                    "value": material_cost,
+                    "description": DEFAULT_CONFIG["OneDragonEnergyAllocation"]["material_cost"]["description"],
+                }
             
             # 旧按键名到新按键名的映射（兼容旧版本配置）
             key_name_mapping = {

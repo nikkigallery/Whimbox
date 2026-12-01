@@ -29,16 +29,18 @@ if __name__ == "__main__":
     # cap = cv2.resize(cap, (1920, 1080))
     # cap = crop(cap, ButtonItemExpiredConfirm.cap_posi)
     # print(itt.get_img_existence(ButtonItemExpiredConfirm, cap=cap, ret_mode=IMG_RATE, show_res=True))
-    while True:
-        print(itt.get_img_existence(IconWardrobeFeature, ret_mode=IMG_RATE, show_res=True))
-        # cv2.imshow("cap", itt.capture(AreaBlessHuanjingDifficulty3.position))
-        # cv2.waitKey(1)
-        time.sleep(0.5)
-    # ui_control.goto_page(page_huanjing_bless)
-    
     # while True:
-    #     print(itt.ocr_single_line(AreaBigMapRegionName))
-    #     time.sleep(0.2)
+    #     print(itt.get_img_existence(IconWardrobeFeature, ret_mode=IMG_RATE, show_res=True))
+    #     # cv2.imshow("cap", itt.capture(AreaBlessHuanjingDifficulty3.position))
+    #     # cv2.waitKey(1)
+    #     time.sleep(0.5)
+    # # ui_control.goto_page(page_huanjing_bless)
+    
+    hsv_lower = [0, 0, 250]
+    hsv_upper = [180, 5, 255] # hsv阈值处理，排除地图背景图案和文字的干扰
+    while True:
+        print(itt.ocr_single_line(AreaXhsgScore, padding=50, hsv_limit=(hsv_lower, hsv_upper)))
+        time.sleep(0.2)
     
     # itt.ocr_and_detect_posi(AreaBlessHuanjingFullWarning, show_res=True)
 

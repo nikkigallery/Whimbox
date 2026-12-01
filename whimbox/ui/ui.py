@@ -189,6 +189,8 @@ class UI():
                     logger.warning(f"Expected to be at {to_page}, but verification failed. Retrying...")
                     success = False
                     break
+                if to_page.enter_delay > 0 and not stop_flag.is_set():
+                    itt.delay(to_page.enter_delay, comment=f"等待{to_page}页面可操作")
 
             if not success:
                 self.switch_ui_lock.release()

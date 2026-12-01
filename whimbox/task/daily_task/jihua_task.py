@@ -11,25 +11,28 @@ from whimbox.ui.material_icon_assets import material_icon_dict
 from whimbox.common.utils.ui_utils import *
 from whimbox.common.cvars import DEBUG_MODE
 from whimbox.common.keybind import keybind
+from whimbox.task.daily_task.energy_count import select_energy_count
+from whimbox.common.energy_allocation import DEFAULT_MATERIAL_COST, normalize_material_cost
 
 target_material_list = ["噗灵", "丝线", "闪亮泡泡"]
 
 class JihuaTask(TaskTemplate):
-    def __init__(self, session_id, target_material=None, cost_material=None):
+    def __init__(self, session_id, target_material=None, cost_material=None, count=None, keep_page=False):
         super().__init__(session_id=session_id, name="jihua_task")
         if target_material:
             self.target_material = target_material
         else:
             self.target_material = global_config.get("OneDragon", "jihua_target")
-        if cost_material:
-            self.cost_materials = [cost_material]
-        else:
-            self.cost_most = global_config.get_bool("OneDragon", "jihua_most")
-            if not self.cost_most:
-                self.cost_materials = [
-                    global_config.get("OneDragon", "jihua_cost"), 
-                    global_config.get("OneDragon", "jihua_cost_2"), 
-                    global_config.get("OneDragon", "jihua_cost_3")]
+        self.count = count
+        self.keep_page = keep_page
+        configured_cost = cost_material or global_config.get(
+            "OneDragonEnergyAllocation", "material_cost", DEFAULT_MATERIAL_COST
+        )
+        try:
+            self.cost_material = normalize_material_cost(configured_cost)
+        except ValueError:
+            logger.warning(f"激化消耗材料配置无效，恢复默认值: {configured_cost}")
+            self.cost_material = DEFAULT_MATERIAL_COST
 
     @register_step("正在前往素材激化幻境")
     def step1(self):
@@ -82,40 +85,38 @@ class JihuaTask(TaskTemplate):
     @register_step("选择激化素材")
     def step5(self):
         # 消耗数量最多的材料
-        if self.cost_most:
+        if self.cost_material == DEFAULT_MATERIAL_COST:
             AreaJihuaNumOrQualityChooseButton.click()
             itt.delay(0.2, comment="等待数量品质选择框出现")
             if scroll_find_click(AreaJihuaNumOrQualityChooseList, "数量", need_scroll=False):
                 itt.delay(0.2)
-                wait_until_appear_then_click(ButtonJihuaSort)
+                if not wait_until_appear_then_click(ButtonJihuaSort):
+                    self.update_task_result(status=STATE_TYPE_FAILED, message="未找到激化材料排序按钮")
+                    return "step9"
                 itt.wait_until_stable()
                 AreaJihuaFirstMaterial.click()
                 return
             else:
-                self.log_to_gui("未找到数量/品质选择按钮，继续使用默认材料", is_error=True)
+                self.update_task_result(status=STATE_TYPE_FAILED, message="未找到数量/品质选择按钮")
+                return "step9"
 
-        # 消耗设置的材料
-        for cost_material in self.cost_materials:
-            if cost_material not in material_icon_dict:
-                self.log_to_gui(f"不支持使用{cost_material}作为消耗材料，尝试使用备选素材", is_error=True)
-                continue
-            material_info = material_icon_dict[cost_material]
-            if not material_info["jihua"]:
-                self.log_to_gui(f"{cost_material}不能用于激化，尝试使用备选素材", is_error=True)
-                continue
-            if not scroll_find_click(AreaJihuaCostSelect, material_info["icon"], threshold=0.70, scale=0.5):
-                self.log_to_gui(f"未找到消耗材料{cost_material}，尝试使用备选素材", is_error=True)
-                continue
-            return
-        self.update_task_result(status=STATE_TYPE_FAILED, message="未找到激化消耗材料")
-        return "step9"
+        # 指定材料只选择这一种，不再尝试备选材料。
+        material_info = material_icon_dict.get(self.cost_material)
+        if material_info is None or not material_info["jihua"]:
+            self.update_task_result(status=STATE_TYPE_FAILED, message=f"不支持使用{self.cost_material}激化")
+            return "step9"
+        if not scroll_find_click(AreaJihuaCostSelect, material_info["icon"], threshold=0.70, scale=0.5):
+            self.update_task_result(status=STATE_TYPE_FAILED, message=f"未找到激化消耗材料{self.cost_material}")
+            return "step9"
 
 
     @register_step("选择激化素材数量")
     def step6(self):
         # 如果当前幻境就是默认消耗体力的幻境，就把次数调到最大
         default_energy_cost = global_config.get("OneDragon", "energy_cost")
-        if default_energy_cost == "素材激化幻境":
+        if self.count is not None:
+            select_energy_count(self.count, material=True)
+        elif default_energy_cost == "素材激化幻境":
             self.log_to_gui("已允许消耗所有活跃能量！")
             if not DEBUG_MODE:
                 wait_until_appear_then_click(ButtonJihuaNumMax)
@@ -147,7 +148,8 @@ class JihuaTask(TaskTemplate):
 
     @register_step("退出激化幻境")
     def step9(self):
-        back_to_page_main()
+        if not self.keep_page:
+            back_to_page_main()
 
 
 

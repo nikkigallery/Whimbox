@@ -18,13 +18,13 @@ from whimbox.common.scripts_manager import scripts_manager
 from whimbox.task.daily_task.xinghai_run_task import XinghaiRunTask
 from whimbox.ui.page_assets import page_bigmap
 from whimbox.ui.ui import ui_control
+from whimbox.common.energy_allocation import DEFAULT_ITEMS, normalize_energy_items
 
 
 DEFAULT_STEP_CONFIG = [
     ("step_dig", "step_dig", "美鸭梨挖掘"),
     ("step_home_task", "step_home_task", "家园日常"),
-    ("step_weekly_realm", "step2", "每周幻境"),
-    ("step_zhaoxi", "step3", "朝夕心愿"),
+    ("step_energy_allocation", "step_energy_allocation", "体力分配与朝夕心愿"),
     ("step_xinghai_run", "step4", "星光结晶收集"),
     ("step_xinghai", "step5", "星海拾光"),
     ("step_mira_crown", "step6", "奇迹之冠巅峰赛"),
@@ -55,6 +55,13 @@ class AllInOneTask(TaskTemplate):
         self.current_account = ""
         self.account_results = []
         self.default_step_enabled = self._load_default_step_enabled()
+        try:
+            self.energy_items = normalize_energy_items(
+                global_config.get("OneDragonEnergyAllocation", "items", DEFAULT_ITEMS)
+            )
+        except ValueError as exc:
+            logger.warning(f"体力分配配置无效，恢复默认配置: {exc}")
+            self.energy_items = normalize_energy_items(DEFAULT_ITEMS)
         self.pre_custom_steps = self._load_custom_steps("OneDragonPreCustomSteps")
         self.post_custom_steps = self._load_post_custom_steps()
         self._rebuild_step_order()
@@ -369,23 +376,69 @@ class AllInOneTask(TaskTemplate):
             self.log_to_gui("今日有巨陨星❗")
             self.has_meteor_today = True
 
-    @register_step("检查周本进度")
-    def step2(self):
-        weekly_realm_task = daily_task.WeeklyRealmTask(session_id=self.session_id)
-        task_result = weekly_realm_task.task_run()
-        result_data = task_result.data if isinstance(task_result.data, dict) else {}
-        if result_data.get("bless_sparkle_full"):
-            self.bless_sparkle_full = True
-        self._set_default_step_result("step_weekly_realm", task_result)
-
-    @register_step("开始完成朝夕心愿")
-    def step3(self):
-        zhaoxi_task = daily_task.ZhaoxiTask(session_id=self.session_id)
-        task_result = zhaoxi_task.task_run()
-        result_data = task_result.data if isinstance(task_result.data, dict) else {}
-        if result_data.get("bless_sparkle_full"):
-            self.bless_sparkle_full = True
-        self._set_default_step_result("step_zhaoxi", task_result)
+    @register_step("按顺序分配体力")
+    def step_energy_allocation(self):
+        enabled = [item for item in self.energy_items if item["enabled"]]
+        failed = False
+        stopped = False
+        claim_zhaoxi_reward = False
+        for index, item in enumerate(enabled):
+            if self.need_stop():
+                stopped = True
+                break
+            kind, target, count = item["type"], item["target"], item["count"]
+            keep_page = index + 1 < len(enabled) and enabled[index + 1]["type"] == kind
+            if kind == "weekly":
+                same_previous = index > 0 and enabled[index - 1]["type"] == "weekly"
+                task = daily_task.WeeklyRealmTask(
+                    session_id=self.session_id, realm_target=[target],
+                    enter_from_same_realm=same_previous,
+                )
+            elif kind == "monster":
+                task = daily_task.MonsterTask(
+                    session_id=self.session_id, level_name=target, count=count, keep_page=keep_page
+                )
+            elif kind == "bless":
+                task = daily_task.BlessTask(
+                    session_id=self.session_id, level_name=target, count=count, keep_page=keep_page
+                )
+            elif kind == "material":
+                task = daily_task.JihuaTask(
+                    session_id=self.session_id, target_material=target, count=count, keep_page=keep_page
+                )
+            else:
+                claim_zhaoxi_reward = True
+                task = daily_task.ZhaoxiTask(
+                    session_id=self.session_id, energy_allocation_mode=True, reward_phase="prepare"
+                )
+            if kind == "zhaoxi":
+                self.log_to_gui("体力分配：完成朝夕心愿")
+            else:
+                count_label = f"{count}次" if count != "remaining" else "消耗剩余能量"
+                self.log_to_gui(f"体力分配：{target} {count_label}")
+            result = task.task_run()
+            result_data = result.data if isinstance(result.data, dict) else {}
+            self.bless_sparkle_full |= bool(result_data.get("bless_sparkle_full"))
+            if result.status == STATE_TYPE_STOP:
+                stopped = True
+                break
+            if result.status != STATE_TYPE_SUCCESS:
+                failed = True
+        if claim_zhaoxi_reward and not stopped:
+            if self.need_stop():
+                stopped = True
+            else:
+                self.log_to_gui("体力分配：领取朝夕心愿奖励")
+                result = daily_task.ZhaoxiTask(
+                    session_id=self.session_id, energy_allocation_mode=True, reward_phase="claim"
+                ).task_run()
+                if result.status == STATE_TYPE_STOP:
+                    stopped = True
+                elif result.status != STATE_TYPE_SUCCESS:
+                    failed = True
+        self.default_step_states["step_energy_allocation"] = (
+            STEP_RESULT_FAILED if failed else STEP_RESULT_SKIPPED if stopped or not enabled else STEP_RESULT_SUCCESS
+        )
 
     @register_step("收集星光结晶")
     def step4(self):

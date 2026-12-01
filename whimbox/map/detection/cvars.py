@@ -19,7 +19,7 @@ REGION_NAME_TO_MAP_NAME_DICT = {
     MAP_NAME_WANXIANG: ["万相境"],
 }
 
-UNSUPPORTED_REGIN_LIST = ["蜗牛城", "花焰群岛", "无忧岛", "丹青屿"]
+UNSUPPORTED_REGIN_LIST = ["蜗牛城", "花焰群岛", "无忧岛", "丹青屿", "西西亚城", "茜尔梅斯·浊息之沼", "茜尔梅斯"]
 
 GAMELOC_TO_PNGMAP_SCALE = 2/90
 GAMELOC_TO_PNGMAP_OFFSET_DICT = {

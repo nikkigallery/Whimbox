@@ -7,14 +7,17 @@ from whimbox.common.utils.ui_utils import *
 from whimbox.common.cvars import DEBUG_MODE
 from whimbox.config.config import global_config
 from whimbox.common.keybind import keybind
+from whimbox.task.daily_task.energy_count import select_energy_count
 
 class BlessTask(TaskTemplate):
-    def __init__(self, session_id, level_name=None):
+    def __init__(self, session_id, level_name=None, count=None, keep_page=False):
         super().__init__(session_id=session_id, name="bless_task")
         if not level_name:
             self.level_name = global_config.get("OneDragon", "bless_target")
         else:
             self.level_name = level_name
+        self.count = count
+        self.keep_page = keep_page
     
 
     @register_step("正在前往祝福闪光幻境")
@@ -43,7 +46,9 @@ class BlessTask(TaskTemplate):
         time.sleep(0.5) #等待窗口弹出
         # 如果当前幻境就是默认消耗体力的幻境，就把次数调到最大
         default_energy_cost = global_config.get("OneDragon", "energy_cost")
-        if default_energy_cost == "祝福闪光幻境":
+        if self.count is not None:
+            select_energy_count(self.count)
+        elif default_energy_cost == "祝福闪光幻境":
             self.log_to_gui("已允许消耗所有活跃能量！")
             if not DEBUG_MODE:
                 wait_until_appear_then_click(ButtonBlessHuanjingNumMax)
@@ -84,7 +89,8 @@ class BlessTask(TaskTemplate):
 
     @register_step("退出闪光幻境")
     def step6(self):
-        ui_control.goto_page(page_main)
+        if not self.keep_page:
+            ui_control.goto_page(page_main)
 
 
 if __name__ == "__main__":

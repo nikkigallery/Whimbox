@@ -374,7 +374,9 @@ def skip_get_award():
 
 def get_daily_score(area:Area):
     try:
-        score_str = itt.ocr_single_line(area)
+        score_str = itt.ocr_single_line(area, hsv_limit=([0, 0, 250], [180, 5, 255]))
+        if score_str == '':
+            return 500
         score_str = score_str.split('/')[0]
         score = int(score_str.strip())
         if score % 100 != 0:
