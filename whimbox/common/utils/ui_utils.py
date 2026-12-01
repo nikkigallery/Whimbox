@@ -374,7 +374,7 @@ def skip_get_award():
 
 def get_daily_score(area:Area):
     try:
-        score_str = itt.ocr_single_line(area)
+        score_str = itt.ocr_single_line(area, hsv_limit=([0, 0, 250], [180, 5, 255]))
         if score_str == '':
             return 500
         score_str = score_str.split('/')[0]
@@ -456,4 +456,4 @@ if __name__ == "__main__":
     # print(find_game_img(GameImgStarCrystal, cap, threshold=0.70, scale=1, count=3))
     
     # print(get_daily_reward(AreaXhsgRewards))
-    print(get_daily_score(AreaZxxyScore))
+    print(get_daily_score(AreaXhsgScore))
