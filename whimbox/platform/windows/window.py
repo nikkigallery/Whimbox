@@ -40,6 +40,58 @@ class WindowsWindowManager(WindowManager):
         win32gui.EnumWindows(callback, None)
         return hwnds[0] if hwnds else 0
 
+    def find_window_by_title(self, title_list: list, class_name: Optional[str] = None) -> Optional[int]:
+        """Locate a visible top-level window by title.
+
+        Matching strategy: exact title match first (window titles of the game
+        contain trailing spaces, e.g. '无限暖暖  '), then substring match as a
+        fallback. *class_name*, when given, must also match (e.g. 'UnrealWindow').
+        Returns the hwnd, or 0 when not found.
+        """
+        titles = [t for t in (title_list or []) if t]
+        if not titles:
+            return 0
+        exact_hits: list[int] = []
+        partial_hits: list[int] = []
+
+        def callback(hwnd: int, _: Any) -> bool:
+            if not win32gui.IsWindowVisible(hwnd) or win32gui.GetParent(hwnd) != 0:
+                return True
+            if class_name:
+                try:
+                    if win32gui.GetClassName(hwnd) != class_name:
+                        return True
+                except Exception:
+                    return True
+            title = win32gui.GetWindowText(hwnd)
+            if not title:
+                return True
+            if title in titles:
+                exact_hits.append(hwnd)
+            elif any(t in title for t in titles):
+                partial_hits.append(hwnd)
+            return True
+
+        win32gui.EnumWindows(callback, None)
+        if exact_hits:
+            return exact_hits[0]
+        if partial_hits:
+            logger.warning(f'窗口标题未精确匹配，使用包含匹配: {[win32gui.GetWindowText(h) for h in partial_hits[:3]]}')
+            return partial_hits[0]
+        return 0
+
+    def get_window_title(self, native_handle: Any) -> Optional[str]:
+        """Return the visible window title text for an HWND, or None."""
+        hwnd: int = native_handle or 0
+        if not hwnd or not win32gui.IsWindow(hwnd):
+            return None
+        try:
+            title = win32gui.GetWindowText(hwnd)
+            return title or None
+        except Exception as exc:
+            logger.debug(f'读取窗口标题失败 (hwnd={hwnd}): {exc}')
+            return None
+
     def get_pid(self, native_handle: Any, process_name: Optional[str]) -> Optional[int]:
         hwnd: int = native_handle or 0
         if hwnd and win32gui.IsWindow(hwnd):
