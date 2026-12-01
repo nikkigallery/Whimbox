@@ -16,7 +16,7 @@ class ProcessHandler:
     """Manages a reference to a running game process.
 
     The *_native_handle* attribute is an opaque platform object:
-    - Windows: an HWND integer (may be 0 for "not found")
+    - Windows: an HWND integer (None when no valid window is found)
     - macOS: an NSRunningApplication instance (or None)
     """
 
@@ -27,6 +27,7 @@ class ProcessHandler:
         self.pid = pid
         self.window_titles = window_titles or None
         self._native_handle: Any = None
+        self._last_foreground_probe_at = 0.0
 
         if self.process_name is not None or self.pid is not None or self.window_titles:
             self.refresh_handle()
@@ -39,6 +40,16 @@ class ProcessHandler:
         """Return the native handle (HWND on Windows, NSRunningApplication on macOS)."""
         return self._native_handle
 
+    def refresh_if_foreground_changed(self) -> None:
+        """Rebind to another game instance only when it owns the foreground."""
+        now = time.monotonic()
+        if not self.process_name or now - self._last_foreground_probe_at < 1.0:
+            return
+        self._last_foreground_probe_at = now
+        if not self._mgr.is_foreground(self._native_handle, self.pid):
+            if self._mgr.has_foreground_process(self.process_name):
+                self.refresh_handle()
+
     def refresh_handle(self) -> None:
         """Re-locate the process and update the native handle and PID.
 
@@ -48,6 +59,9 @@ class ProcessHandler:
            to another instance of the same process name);
         2. by window title (self.window_titles), when configured;
         3. by process name only (legacy fallback).
+
+        The final handle must be alive; a PID found only by process name is
+        never retained when no live window backs it.
         """
         native_handle: Any = None
         source = 'none'
@@ -76,13 +90,16 @@ class ProcessHandler:
         if source != 'none':
             logger.debug(f'绑定游戏窗口: 来源={source}, 句柄={native_handle}')
 
-        new_pid = self._mgr.get_pid(native_handle, self.process_name)
-        if new_pid:
-            self.pid = new_pid
-            if not self._mgr.is_alive(native_handle):
-                native_handle = self._mgr.find_process(self.process_name, new_pid)
-        elif self.process_name is not None and not self._mgr.is_alive(native_handle):
-            self.pid = None
+        if self._mgr.is_alive(native_handle):
+            # Prefer the PID owned by the live window; never keep a name-only
+            # leftover PID when no live handle exists (upstream bugfix).
+            new_pid = self._mgr.get_pid(native_handle, None)
+            if new_pid:
+                self.pid = new_pid
+        else:
+            if self.process_name is not None:
+                self.pid = None
+            native_handle = None
 
         self._native_handle = native_handle
 
@@ -224,9 +241,9 @@ class ProcessHandler:
     # ------------------------------------------------------------------
 
     def _get_process_pid(self) -> Optional[int]:
-        if self.pid is not None:
-            return self.pid
-        pid = self._mgr.get_pid(self._native_handle, self.process_name)
+        if not self.is_alive():
+            return None
+        pid = self._mgr.get_pid(self._native_handle, None)
         if pid:
             self.pid = pid
         return pid

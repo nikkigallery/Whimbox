@@ -16,6 +16,11 @@ from whimbox.action.fairy_animal import FairyAnimalTask
 from whimbox.action.fishing import FishingTask, FISHING_TYPE_MIRALAND, FISHING_TYPE_HOME
 from whimbox.common.base_threading import BaseThreading
 from whimbox.common.keybind import keybind
+from whimbox.common.cvars import (
+    TaskResumedDuringRestartableOperation,
+    restart_operation_on_task_resume,
+    task_resume_generation,
+)
 from whimbox.common.scripts_manager import *
 from whimbox.map.convert import convert_GameLoc_to_PngMapPx
 from whimbox.ui.ui import ui_control
@@ -89,6 +94,7 @@ class AutoPathTask(TaskTemplate):
         self.current_game_move_mode = MOVE_MODE_WALK
         self.once_loop_time = 0
         self.last_teleport_point_id = 0
+        self._teleport_resume_handled_generation = None
 
         # 各类材料获取任务的结果记录
         self.material_count_dict = {}
@@ -175,7 +181,7 @@ class AutoPathTask(TaskTemplate):
         return True
 
     def task_stop(self, message="手动停止跑图"):
-        if not self.need_stop():
+        if not self.stop_flag.is_set():
             super().task_stop(message=message)
 
     def _update_next_target_point(self):
@@ -204,16 +210,30 @@ class AutoPathTask(TaskTemplate):
         if self.jump_controller:
             self.current_game_move_mode, rate = get_move_mode_in_game(ret_rate=True)
             if self.current_game_move_mode == MOVE_MODE_WALK:
+                if self.jump_controller.needs_third_press is None and not self.jump_controller.is_jumping():
+                    # 先在原地试跳两次，按落地时间识别当前套装的漂浮按键数。
+                    # 探测期间不能继续按前进，否则可能在路线边缘掉落。
+                    self.stop_move()
+                    generation = task_resume_generation()
+                    if not self.jump_controller.detect_third_press(
+                        cancelled=lambda: self.need_stop() or task_resume_generation() != generation
+                    ):
+                        return
+                    self.current_game_move_mode, rate = get_move_mode_in_game(ret_rate=True)
+                    if self.current_game_move_mode != MOVE_MODE_WALK:
+                        return
                 logger.debug(f"change to jump, rate: {rate}")
-                # 游戏中二段跳瞬间，会出现一帧WALK状态的图标，所以这里还要判断连续两帧都是WALK，避免误判
-                if self.jump_controller.is_double_jumping() \
-                    and self.jump_controller.double_jump_begin_time \
-                    and time.time() - self.jump_controller.double_jump_begin_time > 0.2:
+                # 漂浮期间可能短暂出现 WALK 图标；第三按准备阶段绝不能清除状态。
+                if self.jump_controller.is_float_jumping() \
+                    and self.jump_controller.float_begin_time \
+                    and time.time() - self.jump_controller.float_begin_time > 0.2:
                         self.jump_controller.clear_jump_state()
                 self.jump_controller.start_jump()
             # 如果游戏中是跳跃图标，但是控制器不在跳跃，就说明被什么机制弹起来了或是下落中，触发一下二段跳
             elif self.current_game_move_mode == MOVE_MODE_JUMP and (not self.jump_controller.is_jumping()):
-                self.jump_controller._start_double_jump()
+                frame = itt.capture()
+                if frame is not None and not lightspot_jump_ready(frame):
+                    self.jump_controller._start_double_jump()
 
     def change_to_walk(self):
         """切换到行走模式"""
@@ -221,6 +241,8 @@ class AutoPathTask(TaskTemplate):
             self.current_game_move_mode, rate = get_move_mode_in_game(ret_rate=True)
             if self.current_game_move_mode == MOVE_MODE_JUMP:
                 logger.debug(f"change to walk, rate: {rate}")
+                if self.jump_controller.is_float_jumping():
+                    self.stop_move()
                 self.jump_controller.stop_jump()
             # 有可能游戏中已经落地了，但是脚本中还记录当前为跳跃状态，所以强制清除跳跃
             elif self.current_game_move_mode == MOVE_MODE_WALK and self.jump_controller.is_jumping():
@@ -275,10 +297,26 @@ class AutoPathTask(TaskTemplate):
 
     @register_step("自动跑图中……")
     def step1(self):
+        seen_resume_generation = task_resume_generation()
         itt.key_press("alt") # 开始跑图前按一下alt，避免游戏自身偶发bug，鼠标还在大世界界面中
+
+        def resume_if_needed():
+            nonlocal seen_resume_generation
+            current_generation = task_resume_generation()
+            if current_generation == seen_resume_generation:
+                return False
+            seen_resume_generation = current_generation
+            if current_generation == self._teleport_resume_handled_generation:
+                return True
+            self._resume_after_pause()
+            return True
+
         while not self.need_stop():
+            resume_if_needed()
             start_time = time.time()
             is_end = self.inner_step_update_target()
+            if resume_if_needed():
+                continue
             if is_end:
                 break
             # 采集到预期数量的素材后，也可以停止跑图流程
@@ -286,14 +324,70 @@ class AutoPathTask(TaskTemplate):
                 break
             if self.need_stop():
                 break
+            if resume_if_needed():
+                continue
             self.inner_step_change_view()
+            if resume_if_needed():
+                continue
             if self.need_stop():
                 break
+            if resume_if_needed():
+                continue
             self.inner_step_control_move()
+            if resume_if_needed():
+                continue
             self.check_interruption()
             time.sleep(self.step_sleep)
             self.once_loop_time = time.time() - start_time
         return "step2"
+
+    def _resume_after_pause(self):
+        self.stop_move()
+        if self.jump_controller:
+            self.jump_controller.clear_jump_state()
+        self.log_to_gui("任务继续，重新定位跑图位置")
+        nikki_map.reinit_smallmap()
+        back_to_page_main()
+        self.curr_position = nikki_map.get_position()
+        self.last_position = None
+        self.once_loop_time = 0
+        self.clear_stuck()
+
+        target = self.path_points[self.curr_target_point_id]
+        if (
+            nikki_map.map_name != self.path_info.map
+            or euclidean_distance(self.curr_position, target.position)
+            >= not_teleport_offset
+        ):
+            self.curr_target_point_id = self.last_teleport_point_id
+            self.target_point = self.path_points[self.curr_target_point_id]
+            self.need_move_mode = MOVE_MODE_WALK
+            self.last_need_move_mode = MOVE_MODE_WALK
+            self.current_game_move_mode = MOVE_MODE_WALK
+            self.log_to_gui("偏离路线，回到上次经过的路线传送点继续")
+
+    def _teleport_with_pause_recovery(self, position):
+        needs_return_to_main = False
+        while not self.need_stop():
+            try:
+                with restart_operation_on_task_resume():
+                    if needs_return_to_main and not back_to_page_main(timeout=30, max_esc=12):
+                        if self.stop_flag.is_set():
+                            return False
+                        raise RuntimeError("暂停后未能返回主界面，无法重新传送")
+                    nikki_map.bigmap_tp(position, self.path_info.map)
+                return not self.stop_flag.is_set()
+            except TaskResumedDuringRestartableOperation:
+                self._teleport_resume_handled_generation = task_resume_generation()
+                needs_return_to_main = True
+                self.log_to_gui("传送期间暂停，返回主界面后重新传送")
+                self.stop_move()
+                if self.jump_controller:
+                    self.jump_controller.clear_jump_state()
+                self.last_position = None
+                self.once_loop_time = 0
+                self.clear_stuck()
+        return False
 
 
     def check_stuck(self):
@@ -309,8 +403,11 @@ class AutoPathTask(TaskTemplate):
                     raise Exception("卡住15秒了")
                 elif stuck_time > 5 and (not self.has_try_break_stuck):
                     self.log_to_gui("卡住5秒了，尝试跳一下", is_loading=True)
-                    self.jump_controller.stop_jump()
                     self.move_controller.stop_move_ahead()
+                    self.jump_controller.stop_jump()
+                    if not self.jump_controller.try_little_jump():
+                        self.has_try_break_stuck = True
+                        return False
                     time.sleep(1)
                     self.move_controller.start_simple_move_ahead(1)
                     self.jump_controller.start_jump()
@@ -581,7 +678,8 @@ class AutoPathTask(TaskTemplate):
                 self.log_to_gui(f"传送到附近的流转之柱")
                 self.stop_move()
                 self.change_to_walk()
-                nikki_map.bigmap_tp(self.target_point.position, self.path_info.map)
+                if not self._teleport_with_pause_recovery(self.target_point.position):
+                    return False
                 self.curr_position = nikki_map.get_position()
                 self.clear_stuck()
             else:
@@ -644,7 +742,16 @@ class AutoPathTask(TaskTemplate):
             self.click_skip_monitor = None
 
         self.stop_move()
-        self.change_to_walk()
+        if not self.stop_flag.is_set():
+            try:
+                self.change_to_walk()
+            except Exception:
+                # 停止请求可能恰好发生在截图期间，此时截图会返回 None。
+                if not self.stop_flag.is_set():
+                    raise
+        if self.stop_flag.is_set():
+            # 停止后普通按键接口会跳过操作，直接释放自动化持有的按键。
+            itt.release_held_inputs()
         if self.jump_controller is not None and self.move_controller is not None:
             self.jump_controller.stop_threading()
             self.move_controller.stop_threading()
@@ -682,7 +789,7 @@ class AutoPathTask(TaskTemplate):
 
 if __name__ == "__main__":
     # task = AutoPathTask(session_id="debug", path_name="测试卡住2", should_magnet=False)
-    task = AutoPathTask(session_id="debug", path_name="example5_钓鱼测试")
+    task = AutoPathTask(session_id="debug", path_name="星海拾光_星光结晶收集_晶簇之谷")
     task_result = task.task_run()
     print(task_result.to_dict())
 

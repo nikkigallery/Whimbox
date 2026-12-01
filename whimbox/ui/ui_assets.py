@@ -13,7 +13,7 @@ AreaPageTitleFeature = Area(anchor=ANCHOR_TOP_LEFT)
 
 # 主界面、esc菜单
 IconPageMainFeature = ImgIcon(print_log=LOG_NONE, threshold=0.90, gray_limit=(230, 255), anchor=ANCHOR_BOTTOM_LEFT)
-IconDungeonFeature = ImgIcon(print_log=LOG_ALL, threshold=0.90, gray_limit=(230, 255), anchor=ANCHOR_TOP_LEFT)
+IconDungeonFeature = ImgIcon(print_log=LOG_ALL, threshold=0.90, hsv_limit=([80,40,180], [95,105,255]), anchor=ANCHOR_TOP_LEFT)
 ButtonDungeonQuitOK = Button(print_log=LOG_ALL, anchor=ANCHOR_CENTER)
 AreaUITime = Area(anchor=ANCHOR_TOP_LEFT)
 AreaEscEntrances = Area(anchor=ANCHOR_LEFT_CENTER)
@@ -84,6 +84,7 @@ IconClickSkip = ImgIcon(print_log=LOG_WHEN_TRUE, threshold=0.80, gray_limit=(210
 AreaDialogSelection = Area(anchor=ANCHOR_RIGHT_CENTER)
 IconSkipDialog = ImgIcon(print_log=LOG_NONE, threshold=0.73, gray_limit=(210, 255), anchor=ANCHOR_BOTTOM_RIGHT)
 IconMovementWalk = ImgIcon(print_log=LOG_NONE, threshold=0.85, hsv_limit=([0, 0, 210], [180, 50, 255]), anchor=ANCHOR_BOTTOM_RIGHT)
+IconMovementSpotJump = ImgIcon(print_log=LOG_NONE, threshold=0.85, hsv_limit=([10, 0, 200], [20, 100, 255]), anchor=ANCHOR_BOTTOM_RIGHT)
 AreaMaterialGetText = Area(anchor=ANCHOR_BOTTOM_LEFT)
 AreaAbilityButton = Area(anchor=ANCHOR_BOTTOM_RIGHT)
 AreaSubAbilityButton = Area(anchor=ANCHOR_BOTTOM_RIGHT)
@@ -121,6 +122,7 @@ ButtonBlessHuanjingQuickPlay = Button(print_log=LOG_WHEN_TRUE, anchor=ANCHOR_BOT
 ButtonBlessHuanjingNumMax = Button(print_log=LOG_WHEN_TRUE, anchor=ANCHOR_CENTER)
 ButtonHuanjingConfirm = Button(print_log=LOG_ALL, threshold=0.99, anchor=ANCHOR_CENTER)
 ButtonHuanjingCancel = Button(print_log=LOG_ALL, threshold=0.99, anchor=ANCHOR_CENTER)
+AreaBlessHuanjingFullWarning = Area(anchor=ANCHOR_CENTER)
 
 # 素材激化幻境相关
 ButtonJihuaInnerGo = Button(print_log=LOG_WHEN_TRUE, anchor=ANCHOR_BOTTOM_RIGHT)
@@ -156,8 +158,8 @@ ButtonDigTime20h = Button(print_log=LOG_WHEN_TRUE, threshold=0.95)
 # 朝夕心愿相关
 AreaZxxyEnergy = Area(anchor=ANCHOR_CENTER)
 ButtonZxxyEntrance = Button(print_log=LOG_WHEN_TRUE, anchor=ANCHOR_CENTER)
-IconZxxyFeature = ImgIcon(print_log=LOG_WHEN_TRUE, threshold=0.90, gray_limit=(180, 255), anchor=ANCHOR_RIGHT_CENTER)
-AreaZxxyScore = Area(anchor=ANCHOR_RIGHT_CENTER)
+IconZxxyFeature = ImgIcon(print_log=LOG_WHEN_TRUE, threshold=0.90, gray_limit=(180, 255), anchor=ANCHOR_BOTTOM_CENTER)
+AreaZxxyScore = Area(anchor=ANCHOR_CENTER)
 AreaZxxyRewards = Area(anchor=ANCHOR_RIGHT_CENTER)
 AreaZxxyTaskText = Area(anchor=ANCHOR_BOTTOM_CENTER)
 IconZxxyTaskFinished = ImgIcon(print_log=LOG_WHEN_TRUE, anchor=ANCHOR_BOTTOM_CENTER)
@@ -165,11 +167,11 @@ IconZxxyTaskFinished = ImgIcon(print_log=LOG_WHEN_TRUE, anchor=ANCHOR_BOTTOM_CEN
 # 星海拾光相关
 ButtonXhsgEntrance = Button(print_log=LOG_WHEN_TRUE, anchor=ANCHOR_CENTER)
 IconXhsgFeature = ImgIcon(print_log=LOG_WHEN_TRUE, threshold=0.90, hsv_limit=([10, 40, 150], [35, 150, 255]), anchor=ANCHOR_BOTTOM_CENTER)
-AreaXhsgScore = Area(anchor=ANCHOR_RIGHT_CENTER)
+AreaXhsgScore = Area(anchor=ANCHOR_CENTER)
 AreaXhsgRewards = Area(anchor=ANCHOR_RIGHT_CENTER)
 AreaXhsgTaskText = Area(anchor=ANCHOR_BOTTOM_CENTER)
 IconXhsgTaskFinished = ImgIcon(print_log=LOG_WHEN_TRUE, anchor=ANCHOR_BOTTOM_CENTER)
-ButtonXhsgBooklookLike = Button(print_log=LOG_ALL, threshold=0.90, hsv_limit=([0, 0, 140], [179, 255, 255]), anchor=ANCHOR_BOTTOM_RIGHT)
+ButtonXhsgBooklookLike = Button(print_log=LOG_ALL, anchor=ANCHOR_BOTTOM_RIGHT)
 IconXhsgGroupChatFeature = ImgIcon(print_log=LOG_WHEN_TRUE, anchor=ANCHOR_TOP_LEFT)
 TextChangeMusic = Text("更改音乐", cap_area = AreaPickup)
 TextTransAnimal = Text("变身", cap_area = AreaPickup)
@@ -178,12 +180,10 @@ TextDeliveryBottle = Text("投递", cap_area = AreaPickup)
 GameImgStarCrystal = GameImg(name="T_UI_map_img_icon_star_02")
 
 # 换装界面
-IconWardrobeFeature = ImgIcon(print_log=LOG_WHEN_TRUE, threshold=0.99, anchor=ANCHOR_TOP_CENTER)
+IconWardrobeFeature = ImgIcon(print_log=LOG_WHEN_TRUE, threshold=0.90, hsv_limit=([0, 0, 250], [30, 50, 255]), anchor=ANCHOR_LEFT_CENTER)
 
 # 能力配置界面
-AreaWardrobeTab3 = Area(anchor=ANCHOR_TOP_CENTER)
-# TextWardrobeAbilityTab = Text("能力配置", cap_area = AreaWardrobeTab3)
-IconAbilityFeature = ImgIcon(print_log=LOG_WHEN_TRUE, threshold=0.99, anchor=ANCHOR_TOP_CENTER)
+IconAbilityFeature = ImgIcon(print_log=LOG_WHEN_TRUE, threshold=0.90, gray_limit=(245, 255), anchor=ANCHOR_TOP_RIGHT)
 ButtonAbilityConfig = ImgIcon(print_log=LOG_ALL, threshold=0.99, anchor=ANCHOR_BOTTOM_RIGHT)
 ButtonAbilityChangeList = Button(print_log=LOG_WHEN_TRUE, threshold=0.75, gray_limit=(250, 255), anchor=ANCHOR_TOP_RIGHT)
 IconAbilityFloat = ImgIcon()    # 泡泡套跳跃
@@ -208,6 +208,8 @@ AreaAbilityPlanChangeButton = Area(anchor=ANCHOR_TOP_LEFT)
 AreaAbilityPlan1Button = Area(anchor=ANCHOR_TOP_LEFT)
 AreaAbilityPlan2Button = Area(anchor=ANCHOR_TOP_LEFT)
 AreaAbilityPlan3Button = Area(anchor=ANCHOR_TOP_LEFT)
+AreaAbilityPlan4Button = Area(anchor=ANCHOR_TOP_LEFT)
+AreaAbilityPlan5Button = Area(anchor=ANCHOR_TOP_LEFT)
 
 # 素材相关
 IconMaterialTypeAnimal = ImgIcon(print_log=LOG_WHEN_TRUE)
@@ -219,8 +221,8 @@ IconMaterialTypeOther = ImgIcon(print_log=LOG_WHEN_TRUE)
 IconMaterialTypeDig1 = ImgIcon(print_log=LOG_WHEN_TRUE)
 
 # 拍照相关
-IconPhotoFeature = ImgIcon(print_log=LOG_WHEN_TRUE, threshold=0.90, gray_limit=(250, 255), anchor=ANCHOR_RIGHT_CENTER)
-IconPhotoEdit = ImgIcon(print_log=LOG_WHEN_TRUE, threshold=0.97, anchor=ANCHOR_BOTTOM_RIGHT)
+IconPhotoFeature = ImgIcon(print_log=LOG_WHEN_TRUE, threshold=0.90, hsv_limit=([0, 0, 195], [40, 95, 255]), anchor=ANCHOR_TOP_CENTER)
+IconPhotoPost = ImgIcon(print_log=LOG_ALL, threshold=0.90, gray_limit=(240, 255), anchor=ANCHOR_BOTTOM_RIGHT)
 ButtonPhotoDelete = Button(print_log=LOG_WHEN_TRUE, anchor=ANCHOR_BOTTOM_LEFT)
 ButtonPhotoDeleteConfirm = Button(print_log=LOG_WHEN_TRUE, anchor=ANCHOR_CENTER)
 
