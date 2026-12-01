@@ -299,6 +299,14 @@ def handle_map_mask_method(method: str, params: Dict[str, Any]) -> Any:
             params.get("momo_nid"),
         )
 
+    if method == "map_mask.import_browser_login":
+        from whimbox.map.mask.service import map_mask_service
+
+        return map_mask_service.import_browser_login(
+            _parse_optional_string(params.get("region")) or "cn",
+            _parse_optional_string(params.get("host")) or "",
+        )
+
     if method == "map_mask.refresh_pearpal_user_state":
         return map_mask_service.refresh_pearpal_user_state()
 

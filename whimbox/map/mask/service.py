@@ -18,7 +18,8 @@ from .local_provider import LocalJsonProvider
 from .minimap_tracker import MiniMapPositionTracker, MiniMapTrackingSnapshot
 from .models import MapMaskLabel, MapMaskPoint, MapMaskState, MapMaskViewport
 from .mouse_wheel_guard import MouseWheelGuard
-from .pearpal_auth import parse_login_storage
+from .browser_login import find_map_login_sessions
+from .pearpal_auth import PearPalAuthError, PearPalUserClient, parse_login_storage
 from .pearpal_provider import OfficialPearPalProvider
 from .provider import MapMaskProvider
 from .region_detector import BigMapRegionDetector
@@ -529,6 +530,51 @@ class MapMaskService:
         self.official_provider.set_region(region)
         credentials = parse_login_storage(momo_token, momo_nid)
         return self.official_provider.authenticate(credentials)
+
+    def import_browser_login(
+        self,
+        region: str,
+        host: str = "",
+    ) -> dict[str, Any]:
+        """淘金式复用浏览器里已有的美鸭梨登录态（Steam 客户端唯一可行路径）。
+
+        只读解析 ``localStorage``，不会修改浏览器数据；拿到 token 后先用
+        ``user/info`` 校验一次，避免把过期凭证写进配置。
+        """
+
+        sessions = find_map_login_sessions(host=host) if host else find_map_login_sessions()
+        if not sessions:
+            raise ValueError(
+                "没有在浏览器里找到美鸭梨登录态：请先在游戏内点一次「没鸭梨地图」，"
+                "让浏览器完成登录后再回来重试"
+            )
+        errors: list[str] = []
+        for session in sessions:
+            try:
+                credentials = parse_login_storage(session.token_json, session.nid_json)
+            except PearPalAuthError as exc:
+                errors.append(f"{session.browser}/{session.profile}: {exc}")
+                continue
+            try:
+                PearPalUserClient(region=region).fetch_awarded_state(credentials)
+            except Exception as exc:  # 过期或网络失败都换下一个候选
+                errors.append(f"{session.browser}/{session.profile}: {exc}")
+                continue
+            status = self.submit_pearpal_login(
+                region, session.token_json, session.nid_json
+            )
+            logger.info(
+                f"[map-mask] imported myL login from {session.browser}/{session.profile}"
+            )
+            return {
+                **status,
+                "import_source": session.browser,
+                "import_profile": session.profile,
+            }
+        raise ValueError(
+            "浏览器里的美鸭梨登录态已失效：请在游戏内重新点一次「没鸭梨地图」后再试"
+            f"（尝试过 {len(sessions)} 个来源）"
+        )
 
     def refresh_pearpal_user_state(self) -> dict[str, Any]:
         return self.official_provider.refresh_user_state()

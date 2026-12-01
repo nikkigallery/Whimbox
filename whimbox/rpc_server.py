@@ -995,6 +995,18 @@ async def _dispatch(method: str, params: Dict[str, Any]) -> Any:
 
         return await asyncio.to_thread(map_mask_service.get_point_detail, point_id)
 
+    if method == "map_mask.import_browser_login":
+        # 扫描浏览器 Local Storage + 校验凭证会阻塞，放到线程里执行。
+        from whimbox.map.mask.service import map_mask_service
+
+        region = params.get("region")
+        host = params.get("host")
+        return await asyncio.to_thread(
+            map_mask_service.import_browser_login,
+            region if isinstance(region, str) and region else "cn",
+            host if isinstance(host, str) else "",
+        )
+
     result = handle_map_mask_method(method, params)
     if result is not UNHANDLED:
         return result

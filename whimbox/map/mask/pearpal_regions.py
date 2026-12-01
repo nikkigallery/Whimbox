@@ -38,6 +38,16 @@ REGIONS = {
         client_name="nikki5Other",
         client_id=1116,
     ),
+    # Steam 客户端走的是国服后台（游戏内链接为 clientid=1106&platId=90），
+    # 单独占一个区服槽位，避免覆盖国服/B 服账号的登录态。
+    "steam": PearPalRegion(
+        name="steam",
+        page_url="https://myl.nuanpaper.com/tools/map",
+        api_base="https://myl-api.nuanpaper.com",
+        asset_base="https://assets.papegames.com",
+        client_name="nikki5CN",
+        client_id=1106,
+    ),
 }
 
 
