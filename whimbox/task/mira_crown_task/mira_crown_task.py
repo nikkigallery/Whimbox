@@ -16,7 +16,7 @@ class MiraCrownTask(TaskTemplate):
     def check_mira_crown(self):
         ui_control.goto_page(page_daily_task)
         text = itt.ocr_single_line(AreaMiraCrownOverview)
-        count_str = text.replace('v', '').replace('V', '').replace(' ', '')
+        count_str = text.replace('v', '').replace('V', '').replace(' ', '').replace('*', '')
         try:
             finished_count = int(count_str.split("/")[0])
             total_count = int(count_str.split("/")[1])
@@ -172,7 +172,7 @@ class MiraCrownTask(TaskTemplate):
 
 if __name__ == "__main__":
     task = MiraCrownTask(session_id="debug")
-    result = task.task_run()
-    print(result.to_dict())
-    # task.step6()
+    # result = task.task_run()
+    # print(result.to_dict())
+    task.check_mira_crown()
 

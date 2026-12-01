@@ -300,7 +300,7 @@ class ZhaoxiTask(TaskTemplate):
     
 
 if __name__ == "__main__":
-    zhaoxi_task = ZhaoxiTask(session_id="debug")
+    zhaoxi_task = ZhaoxiTask(session_id="debug", energy_allocation_mode=True)
     zhaoxi_task.task_run()
     print(zhaoxi_task.task_result)
     # zhaoxi_task.step5()
