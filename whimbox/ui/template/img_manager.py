@@ -19,7 +19,9 @@ class ImgIcon(AssetBase):
                  hsv_limit=None,
                  gray_limit=None,
                  print_log = LOG_ALL if DEBUG_MODE else LOG_WHEN_TRUE,
-                 anchor=ANCHOR_TOP_LEFT):
+                 anchor=ANCHOR_TOP_LEFT,
+                 *,
+                 paddings: int | tuple[int, int, int, int] = 0):
         """创建一个img对象，用于图片识别等。
 
         Args:
@@ -31,7 +33,15 @@ class ImgIcon(AssetBase):
             threshold (float|tuple(float, float), optional): 匹配阈值. var1>var2. Defaults to 0.91.
             print_log (int, optional): 打印日志模式. Defaults to LOG_NONE.
             anchor (str, optional): 相对位置锚点. Defaults to ANCHOR_TOP_LEFT.
+            paddings: 截图区域的扩边像素。整数表示四边相同，四元组按（左、上、右、下）排列。
+                只扩大搜索区域，不改变匹配模板或预设中心点。
         """
+        if isinstance(paddings, int):
+            paddings = (paddings,) * 4
+        if (not isinstance(paddings, tuple) or len(paddings) != 4
+                or any(type(padding) is not int or padding < 0 for padding in paddings)):
+            raise ValueError("paddings 必须是非负整数或由四个非负整数组成的元组")
+
         if name is None:
             super().__init__(get_name_from_caller(depth=2))
         else:
@@ -48,6 +58,7 @@ class ImgIcon(AssetBase):
         self._init_bbg_posi = bbg_posi
         self._init_cap_posi = cap_posi
         self._init_anchor = anchor
+        self._paddings = paddings
 
         self.threshold = threshold
         self.hsv_limit = hsv_limit
@@ -109,8 +120,15 @@ class ImgIcon(AssetBase):
         self._raw_image = raw_image
         self._image = image
         self._bbg_posi = bbg_posi
-        self._cap_posi = cap_posi
         self._cap_center_position_xy = cap_posi.get_center()
+        if any(self._paddings):
+            left, top, right, bottom = self._paddings
+            cap_posi = AnchorPosi(
+                cap_posi.x1 - left, cap_posi.y1 - top,
+                cap_posi.x2 + right, cap_posi.y2 + bottom,
+                anchor=cap_posi.anchor, expand=cap_posi.expand,
+            )
+        self._cap_posi = cap_posi
         self._is_bbg_resolved = is_bbg
         self._loaded = True
 
