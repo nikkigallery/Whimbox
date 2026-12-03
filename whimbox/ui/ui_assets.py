@@ -221,7 +221,7 @@ IconMaterialTypeOther = ImgIcon(print_log=LOG_WHEN_TRUE)
 IconMaterialTypeDig1 = ImgIcon(print_log=LOG_WHEN_TRUE)
 
 # 拍照相关
-IconPhotoFeature = ImgIcon(print_log=LOG_WHEN_TRUE, threshold=0.90, hsv_limit=([0, 0, 195], [40, 95, 255]), anchor=ANCHOR_TOP_CENTER)
+IconPhotoFeature = ImgIcon(print_log=LOG_WHEN_TRUE, threshold=0.90, hsv_limit=([0, 0, 195], [40, 95, 255]), anchor=ANCHOR_TOP_CENTER, paddings=(0,0,60,0))
 IconPhotoPost = ImgIcon(print_log=LOG_ALL, threshold=0.90, gray_limit=(240, 255), anchor=ANCHOR_BOTTOM_RIGHT)
 ButtonPhotoDelete = Button(print_log=LOG_WHEN_TRUE, anchor=ANCHOR_BOTTOM_LEFT)
 ButtonPhotoDeleteConfirm = Button(print_log=LOG_WHEN_TRUE, anchor=ANCHOR_CENTER)
