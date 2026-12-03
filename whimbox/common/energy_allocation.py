@@ -10,7 +10,7 @@ DEFAULT_MATERIAL_COST = "数量最多的材料"
 
 
 DEFAULT_ITEMS = [
-    {"id": "weekly", "type": "weekly", "enabled": True, "target": "创造的空洞", "count": 1},
+    {"id": "weekly", "type": "weekly", "enabled": True, "target": ["创造的空洞"], "count": 1},
     {"id": "monster", "type": "monster", "enabled": True, "target": "无畏心芒", "count": 3},
     {"id": "zhaoxi", "type": "zhaoxi", "enabled": True, "target": "", "count": 1},
     {"id": "material", "type": "material", "enabled": True, "target": "闪亮泡泡", "count": "remaining"},
@@ -48,12 +48,14 @@ def normalize_material_cost(raw):
 
 
 def normalize_energy_items(raw):
-    """固定前三项不可移动；剩余体力只允许出现在末项。"""
+    """固定前三项不可移动；旧版多条周本合并为第一项的多选目标。"""
     if not isinstance(raw, list) or len(raw) < 3:
         raise ValueError("体力分配至少需要前三个固定项目")
     options = energy_options()
     result = []
     seen_ids = set()
+    weekly_targets = []
+    disabled_weekly_targets = []
     for index, value in enumerate(raw):
         if not isinstance(value, dict):
             raise ValueError("体力分配项目必须是对象")
@@ -64,6 +66,21 @@ def normalize_energy_items(raw):
         if not item_id or item_id in seen_ids or (index >= 3 and kind not in OPTION_KEYS):
             raise ValueError("体力分配项目类型或 ID 无效")
         seen_ids.add(item_id)
+        enabled = value.get("enabled") is True
+        if kind == "weekly":
+            count = value.get("count", 1)
+            if type(count) is not int or count != 1:
+                raise ValueError("每个周本只能做 1 次")
+            targets = value.get("target")
+            if isinstance(targets, str):
+                targets = [targets]
+            if not isinstance(targets, list) or any(target not in options[kind] for target in targets):
+                raise ValueError(f"不支持的周本目标: {targets}")
+            if index == 0:
+                result.append({"id": item_id, "type": kind, "enabled": False, "count": 1})
+            result[0]["enabled"] |= enabled
+            (weekly_targets if enabled else disabled_weekly_targets).extend(targets)
+            continue
         target = str(value.get("target") or "")
         if kind in OPTION_KEYS and target not in options[kind]:
             raise ValueError(f"不支持的副本目标: {target}")
@@ -72,17 +89,16 @@ def normalize_energy_items(raw):
         else:
             raw_count = value.get("count", 1)
             if raw_count == "remaining":
-                if index != len(raw) - 1 or kind == "weekly":
+                if index != len(raw) - 1:
                     raise ValueError("只有最后一项非周本副本可以消耗剩余体力")
                 count = "remaining"
             else:
                 if isinstance(raw_count, bool) or not isinstance(raw_count, int) or not 1 <= raw_count <= 99:
                     raise ValueError("副本次数必须为 1 到 99")
-                if kind == "weekly" and raw_count > 1:
-                    raise ValueError("周本最多 1 次")
                 if kind == "monster" and target == "无畏心芒" and raw_count > 3:
                     raise ValueError("无畏心芒最多 3 次")
                 count = raw_count
-        result.append({"id": item_id, "type": kind, "enabled": value.get("enabled") is True,
+        result.append({"id": item_id, "type": kind, "enabled": enabled,
                        "target": target, "count": count})
+    result[0]["target"] = list(dict.fromkeys(weekly_targets if result[0]["enabled"] else disabled_weekly_targets))
     return result

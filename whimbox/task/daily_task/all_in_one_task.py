@@ -422,6 +422,7 @@ class AllInOneTask(TaskTemplate):
     @register_step("按顺序分配体力")
     def step_energy_allocation(self):
         enabled = [item for item in self.energy_items if item["enabled"]]
+        planned_realm_types = {item["type"] for item in enabled if item["type"] in ("material", "bless", "monster")}
         failed = False
         stopped = False
         claim_zhaoxi_reward = False
@@ -432,11 +433,9 @@ class AllInOneTask(TaskTemplate):
             kind, target, count = item["type"], item["target"], item["count"]
             keep_page = index + 1 < len(enabled) and enabled[index + 1]["type"] == kind
             if kind == "weekly":
-                same_previous = index > 0 and enabled[index - 1]["type"] == "weekly"
-                task = daily_task.WeeklyRealmTask(
-                    session_id=self.session_id, realm_target=[target],
-                    enter_from_same_realm=same_previous,
-                )
+                if not target:
+                    continue
+                task = daily_task.WeeklyRealmTask(session_id=self.session_id, realm_target=target)
             elif kind == "monster":
                 task = daily_task.MonsterTask(
                     session_id=self.session_id, level_name=target, count=count, keep_page=keep_page
@@ -452,10 +451,13 @@ class AllInOneTask(TaskTemplate):
             else:
                 claim_zhaoxi_reward = True
                 task = daily_task.ZhaoxiTask(
-                    session_id=self.session_id, energy_allocation_mode=True, reward_phase="prepare"
+                    session_id=self.session_id, energy_allocation_mode=True, reward_phase="prepare",
+                    planned_realm_types=planned_realm_types,
                 )
             if kind == "zhaoxi":
                 self.log_to_gui("体力分配：完成朝夕心愿")
+            elif kind == "weekly":
+                self.log_to_gui(f"体力分配：周本（{'、'.join(target)}）")
             else:
                 count_label = f"{count}次" if count != "remaining" else "消耗剩余能量"
                 self.log_to_gui(f"体力分配：{target} {count_label}")

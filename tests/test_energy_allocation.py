@@ -7,10 +7,11 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from whimbox.common.energy_allocation import (
-    DEFAULT_ITEMS, DEFAULT_MATERIAL_COST, material_cost_options,
+    DEFAULT_ITEMS, DEFAULT_MATERIAL_COST, energy_options, material_cost_options,
     normalize_energy_items, normalize_material_cost,
 )
 from whimbox.task.daily_task import energy_count
+from whimbox.task.daily_task import all_in_one_task as dragon
 from whimbox.task.daily_task.all_in_one_task import AllInOneTask, STEP_RESULT_SUCCESS
 from whimbox.task.daily_task.zhaoxi_task import ZhaoxiTask
 from whimbox.task.task_template import TaskResult
@@ -20,6 +21,14 @@ from whimbox.config.config import GlobalConfig
 class EnergyAllocationTests(unittest.TestCase):
     def test_default_items(self):
         self.assertEqual(normalize_energy_items(DEFAULT_ITEMS), DEFAULT_ITEMS)
+
+    def test_weekly_selection_is_not_capped_at_three(self):
+        items = copy.deepcopy(DEFAULT_ITEMS)
+        options = energy_options()
+        options["weekly"] = [*options["weekly"], "新增周本"]
+        items[0]["target"] = options["weekly"]
+        with patch("whimbox.common.energy_allocation.energy_options", return_value=options):
+            self.assertEqual(normalize_energy_items(items)[0]["target"], options["weekly"])
 
     def test_fixed_prefix_cannot_move(self):
         items = copy.deepcopy(DEFAULT_ITEMS)
@@ -85,6 +94,32 @@ class EnergyAllocationTests(unittest.TestCase):
             energy_count.select_energy_count("remaining", material=True)
         click.assert_called_once_with(energy_count.ButtonJihuaNumMax)
 
+    def test_old_weekly_rows_merge_enabled_unique_targets(self):
+        items = copy.deepcopy(DEFAULT_ITEMS)
+        items[0].update(target="创造的空洞", enabled=False)
+        for index, target in enumerate(["卷卷", "奇格格达", "卷卷"]):
+            items.insert(3, {"id": f"extra-{index}", "type": "weekly", "enabled": True,
+                             "target": target, "count": 1})
+        merged = normalize_energy_items(items)
+        self.assertTrue(merged[0]["enabled"])
+        self.assertEqual(merged[0]["target"], ["卷卷", "奇格格达"])
+        self.assertEqual(merged[1:], DEFAULT_ITEMS[1:])
+
+    def test_one_dragon_passes_all_selected_weekly_targets_to_one_task(self):
+        task = object.__new__(AllInOneTask)
+        task.session_id = "test"
+        selected = ["创造的空洞", "奇格格达", "卷卷"]
+        task.energy_items = [{**DEFAULT_ITEMS[0], "target": selected}]
+        task.default_step_states = {}
+        task.bless_sparkle_full = False
+        task.need_stop = lambda: False
+        task.log_to_gui = lambda message: None
+        with patch.object(dragon.daily_task, "WeeklyRealmTask") as weekly:
+            weekly.return_value.task_run.return_value = TaskResult()
+            task.step_energy_allocation()
+        weekly.assert_called_once_with(session_id="test", realm_target=selected)
+        weekly.return_value.task_run.assert_called_once_with()
+
     def test_zhaoxi_reward_is_claimed_after_remaining_energy(self):
         task = object.__new__(AllInOneTask)
         task.session_id = "test"
@@ -109,6 +144,7 @@ class EnergyAllocationTests(unittest.TestCase):
         self.assertEqual([kind for kind, _ in calls], ["monster", "zhaoxi", "material", "zhaoxi"])
         self.assertEqual([kwargs.get("reward_phase") for kind, kwargs in calls if kind == "zhaoxi"],
                          ["prepare", "claim"])
+        self.assertEqual(calls[1][1]["planned_realm_types"], {"monster", "material"})
         self.assertIn("体力分配：无畏心芒 3次", messages)
         self.assertIn("体力分配：闪亮泡泡 消耗剩余能量", messages)
         self.assertEqual(task.default_step_states["step_energy_allocation"], STEP_RESULT_SUCCESS)

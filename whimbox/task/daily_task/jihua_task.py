@@ -131,7 +131,7 @@ class JihuaTask(TaskTemplate):
     @register_step("确认开始激化")
     def step7(self):
         if not wait_until_appear_then_click(ButtonJihuaFinallyConfirm):
-            self.log_to_gui("体力不够了，无法激化", is_error=True)
+            self.update_task_result(status=STATE_TYPE_FAILED, message="体力不够了，无法激化")
             return "step9"
         
 

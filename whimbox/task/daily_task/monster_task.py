@@ -52,7 +52,7 @@ class MonsterTask(TaskTemplate):
             else:
                 self.log_to_gui("debug下，不消耗所有能量，为了能多测几次")
         if not wait_until_appear_then_click(ButtonHuanjingConfirm):
-            self.log_to_gui("未找到注入能量按钮", is_error=True)
+            self.update_task_result(status=STATE_TYPE_FAILED, message="未找到注入能量按钮")
             wait_until_appear_then_click(ButtonHuanjingCancel)
             return "step5"
 

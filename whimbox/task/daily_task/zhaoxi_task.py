@@ -10,9 +10,17 @@ import time
 from whimbox.common.utils.ui_utils import *
 from whimbox.task.daily_task.cvar import *
 from whimbox.common.logger import logger
+from whimbox.common.energy_allocation import DEFAULT_MATERIAL_COST, energy_options
 from whimbox.task.navigation_task.auto_path_task import AutoPathTask
 from whimbox.task.photo_task.daily_photo_task import DailyPhotoTask
 from whimbox.task import daily_task
+
+
+WISH_REALM_TYPES = {
+    DAILY_TASK_JIHUA: "material",
+    DAILY_TASK_GET_BLESS: "bless",
+    DAILY_TASK_MONSTER: "monster",
+}
 
 
 zxxy_task_info_list = [
@@ -92,10 +100,11 @@ zxxy_task_info_list = [
 
 
 class ZhaoxiTask(TaskTemplate):
-    def __init__(self, session_id, energy_allocation_mode=False, reward_phase="all"):
+    def __init__(self, session_id, energy_allocation_mode=False, reward_phase="all", *, planned_realm_types=()):
         super().__init__(session_id=session_id, name="zhaoxi_task")
         self.energy_allocation_mode = energy_allocation_mode
         self.reward_phase = reward_phase
+        self.planned_realm_types = frozenset(planned_realm_types)
         self.current_score = 0
         self.need_cost_energy = 0
         self.done_task_names = []
@@ -180,58 +189,94 @@ class ZhaoxiTask(TaskTemplate):
         )
         back_to_page_main()
 
+    def _energy_allocation_wish_order(self, wish):
+        task_name = wish["task_name"]
+        realm = WISH_REALM_TYPES.get(task_name)
+        if task_name == DAILY_TASK_COST_ENERGY or realm in self.planned_realm_types:
+            return 0  # 先计入预计由体力分配完成的分数。
+        return 2 if realm is not None else 1  # 普通心愿优先，缺少的幻境最后才补。
+
+    def _make_fallback_realm_task(self, realm):
+        if realm == "material":
+            self.log_to_gui("补做朝夕心愿：素材激化幻境，兑换闪亮泡泡 1次")
+            return daily_task.JihuaTask(
+                session_id=self.session_id, target_material="闪亮泡泡",
+                cost_material=DEFAULT_MATERIAL_COST, count=1,
+            )
+
+        options = energy_options()[realm]
+        if not options:
+            return None
+        target = options[-1]
+        self.log_to_gui(f"补做朝夕心愿：{target} 1次")
+        task_class = daily_task.BlessTask if realm == "bless" else daily_task.MonsterTask
+        return task_class(session_id=self.session_id, level_name=target, count=1)
+
     @register_step("开始做朝夕心愿任务")
     def step3(self):
-        task_dict = {
-            DAILY_TASK_COST_ENERGY: daily_task.CheckEnergyTask(
+        task_factories = {
+            DAILY_TASK_COST_ENERGY: lambda: daily_task.CheckEnergyTask(
                 session_id=self.session_id,
                 need_cost_energy=self.need_cost_energy,
             ),
-            DAILY_TASK_PICKUP: AutoPathTask(
+            DAILY_TASK_PICKUP: lambda: AutoPathTask(
                 session_id=self.session_id,
                 path_name="朝夕心愿_采集",
                 excepted_num=5,
             ),
-            DAILY_TASK_CATCH_INSECT: AutoPathTask(
+            DAILY_TASK_CATCH_INSECT: lambda: AutoPathTask(
                 session_id=self.session_id,
                 path_name="朝夕心愿_捕虫",
                 excepted_num=3,
             ),
-            DAILY_TASK_FIGHT: AutoPathTask(
+            DAILY_TASK_FIGHT: lambda: AutoPathTask(
                 session_id=self.session_id,
                 path_name="朝夕心愿_战斗",
             ),
-            # DAILY_TASK_MINIGAME: AutoPathTask(path_name="朝夕心愿_小游戏"),
-            DAILY_TASK_GET_BLESS: daily_task.BlessTask(session_id=self.session_id),
-            DAILY_TASK_JIHUA: daily_task.JihuaTask(session_id=self.session_id),
-            DAILY_TASK_MONSTER: daily_task.MonsterTask(session_id=self.session_id),
-            DAILY_TASK_TAKE_PHOTO: DailyPhotoTask(session_id=self.session_id),
+            DAILY_TASK_GET_BLESS: lambda: daily_task.BlessTask(session_id=self.session_id),
+            DAILY_TASK_JIHUA: lambda: daily_task.JihuaTask(session_id=self.session_id),
+            DAILY_TASK_MONSTER: lambda: daily_task.MonsterTask(session_id=self.session_id),
+            DAILY_TASK_TAKE_PHOTO: lambda: DailyPhotoTask(session_id=self.session_id),
         }
         self.done_task_names = []
-        for task in self.unfinished_tasks:
+        wishes = self.unfinished_tasks
+        if self.energy_allocation_mode:
+            wishes = sorted(wishes, key=self._energy_allocation_wish_order)
+        for wish in wishes:
             if self.current_score >= 500 or self.need_stop():
                 break
-            task_name = task['task_name']
-            if task_name in task_dict:
-                if self.energy_allocation_mode and task_name in (
-                    DAILY_TASK_COST_ENERGY, DAILY_TASK_GET_BLESS, DAILY_TASK_JIHUA, DAILY_TASK_MONSTER
-                ):
+            task_name = wish["task_name"]
+            realm = WISH_REALM_TYPES.get(task_name)
+            if self.energy_allocation_mode and realm is not None:
+                if realm in self.planned_realm_types:
+                    self.log_to_gui(f"体力分配已安排「{task_name}」，先计入预计分数")
+                    self.current_score += wish["score"]
                     continue
-                if task_name == DAILY_TASK_COST_ENERGY:
-                    energy_cost = global_config.get("OneDragon", "energy_cost")
-                    if energy_cost == "不消耗剩余体力":
-                        continue
-                task_obj = task_dict[task_name]
-                result = task_obj.task_run()
-                if task_name == DAILY_TASK_GET_BLESS:
-                    self._record_bless_result(result)
-                if result.status == STATE_TYPE_SUCCESS:
-                    self.current_score += task['score']
-                    self.done_task_names.append(task_name)
-                else:
-                    self.log_to_gui(f"任务\"{task_name}\"失败，继续其他任务", is_error=True)
+                task_obj = self._make_fallback_realm_task(realm)
+                if task_obj is None:
+                    self.log_to_gui(f"「{task_name}」没有可选试炼，跳过补做", is_error=True)
+                    continue
+            elif task_name in task_factories:
+                if (not self.energy_allocation_mode and task_name == DAILY_TASK_COST_ENERGY
+                        and global_config.get("OneDragon", "energy_cost") == "不消耗剩余体力"):
+                    continue
+                task_obj = task_factories[task_name]()
             else:
                 self.log_to_gui(f"暂不支持任务\"{task_name}\"，继续其他任务", is_error=True)
+                continue
+
+            result = task_obj.task_run()
+            if task_name == DAILY_TASK_GET_BLESS:
+                self._record_bless_result(result)
+            if result.status == STATE_TYPE_STOP:
+                return
+            if result.status == STATE_TYPE_SUCCESS:
+                self.current_score += wish["score"]
+                self.done_task_names.append(task_name)
+                if self.energy_allocation_mode and task_name == DAILY_TASK_COST_ENERGY:
+                    self.log_to_gui("剩余体力充足，先计入消耗活跃能量心愿的预计分数")
+            else:
+                self.log_to_gui(f"任务\"{task_name}\"失败，继续其他任务", is_error=True)
     
     @register_step("消耗剩余体力")
     def step4(self):

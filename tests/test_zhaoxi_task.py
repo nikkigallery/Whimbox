@@ -1,6 +1,7 @@
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 
+from whimbox.task.daily_task import zhaoxi_task as zhaoxi
 from whimbox.task.daily_task.zhaoxi_task import ZhaoxiTask
 from whimbox.task.task_template import STATE_TYPE_FAILED, TaskResult, TaskTemplate
 
@@ -26,6 +27,84 @@ class ZhaoxiBlessSparkleTest(unittest.TestCase):
             task.task_result.data,
             {"existing": True, "bless_sparkle_full": True},
         )
+
+
+class ZhaoxiEnergyAllocationTest(unittest.TestCase):
+    def make_task(self, score, wishes, planned=()):
+        task = object.__new__(ZhaoxiTask)
+        task.session_id = "test"
+        task.current_score = score
+        task.need_cost_energy = 50
+        task.unfinished_tasks = [{"task_name": name, "score": 200} for name in wishes]
+        task.planned_realm_types = frozenset(planned)
+        task.energy_allocation_mode = True
+        task.bless_sparkle_full = False
+        task.need_stop = Mock(return_value=False)
+        task.log_to_gui = Mock()
+        return task
+
+    def test_enough_energy_and_planned_realm_avoid_extra_work(self):
+        task = self.make_task(100, [zhaoxi.DAILY_TASK_JIHUA, zhaoxi.DAILY_TASK_PICKUP,
+                                    zhaoxi.DAILY_TASK_COST_ENERGY, zhaoxi.DAILY_TASK_GET_BLESS], planned=["bless"])
+        with (patch.object(zhaoxi.daily_task, "CheckEnergyTask") as check,
+              patch.object(zhaoxi, "AutoPathTask") as pickup,
+              patch.object(zhaoxi.daily_task, "BlessTask") as bless,
+              patch.object(zhaoxi.daily_task, "JihuaTask") as material):
+            check.return_value.task_run.return_value = TaskResult()
+            task.step3()
+        check.assert_called_once_with(session_id="test", need_cost_energy=50)
+        pickup.assert_not_called()
+        bless.assert_not_called()
+        material.assert_not_called()
+        self.assertEqual(task.current_score, 500)
+
+    def test_insufficient_energy_does_not_count_and_ordinary_wish_prevents_fallback(self):
+        task = self.make_task(300, [zhaoxi.DAILY_TASK_JIHUA, zhaoxi.DAILY_TASK_COST_ENERGY, zhaoxi.DAILY_TASK_PICKUP])
+        with (patch.object(zhaoxi.daily_task, "CheckEnergyTask") as check,
+              patch.object(zhaoxi, "AutoPathTask") as pickup,
+              patch.object(zhaoxi.daily_task, "JihuaTask") as material):
+            check.return_value.task_run.return_value = TaskResult(status=STATE_TYPE_FAILED)
+            pickup.return_value.task_run.return_value = TaskResult()
+            task.step3()
+        pickup.return_value.task_run.assert_called_once()
+        material.assert_not_called()
+        self.assertEqual(task.current_score, 500)
+
+    def test_unplanned_realms_try_one_run_each_after_ordinary_wishes(self):
+        task = self.make_task(100, [zhaoxi.DAILY_TASK_JIHUA, zhaoxi.DAILY_TASK_GET_BLESS,
+                                    zhaoxi.DAILY_TASK_MONSTER, zhaoxi.DAILY_TASK_PICKUP])
+        calls = Mock()
+        calls.pickup.return_value.task_run.return_value = TaskResult(status=STATE_TYPE_FAILED)
+        calls.material.return_value.task_run.return_value = TaskResult(status=STATE_TYPE_FAILED)
+        calls.bless.return_value.task_run.return_value = TaskResult()
+        calls.monster.return_value.task_run.return_value = TaskResult()
+        with (patch.object(zhaoxi, "AutoPathTask", calls.pickup),
+              patch.object(zhaoxi.daily_task, "JihuaTask", calls.material),
+              patch.object(zhaoxi.daily_task, "BlessTask", calls.bless),
+              patch.object(zhaoxi.daily_task, "MonsterTask", calls.monster),
+              patch.object(zhaoxi, "energy_options", return_value={
+                  "bless": ["旧祝福试炼", "最新祝福试炼"], "monster": ["旧魔物试炼", "最新魔物试炼"],
+              })):
+            task.step3()
+        self.assertEqual(calls.mock_calls, [
+            call.pickup(session_id="test", path_name="朝夕心愿_采集", excepted_num=5), call.pickup().task_run(),
+            call.material(session_id="test", target_material="闪亮泡泡", cost_material=zhaoxi.DEFAULT_MATERIAL_COST, count=1),
+            call.material().task_run(),
+            call.bless(session_id="test", level_name="最新祝福试炼", count=1), call.bless().task_run(),
+            call.monster(session_id="test", level_name="最新魔物试炼", count=1), call.monster().task_run(),
+        ])
+        self.assertEqual(task.current_score, 500)
+
+    def test_claim_still_uses_real_game_score(self):
+        task = self.make_task(500, [])
+        task.reward_phase = "claim"
+        task.update_task_result = Mock()
+        with (patch.object(zhaoxi, "ui_control"), patch.object(zhaoxi, "itt"),
+              patch.object(zhaoxi, "get_daily_score", return_value=400),
+              patch.object(zhaoxi, "get_daily_reward") as reward):
+            self.assertEqual(task.step5(), "step6")
+        reward.assert_not_called()
+        self.assertEqual(task.update_task_result.call_args.kwargs["status"], STATE_TYPE_FAILED)
 
 
 if __name__ == "__main__":

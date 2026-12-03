@@ -146,7 +146,7 @@
         },
         "items": {
             "value": [
-                {"id": "weekly", "type": "weekly", "enabled": true, "target": "创造的空洞", "count": 1},
+                {"id": "weekly", "type": "weekly", "enabled": true, "target": ["创造的空洞"], "count": 1},
                 {"id": "monster", "type": "monster", "enabled": true, "target": "无畏心芒", "count": 3},
                 {"id": "zhaoxi", "type": "zhaoxi", "enabled": true, "target": "", "count": 1},
                 {"id": "material", "type": "material", "enabled": true, "target": "闪亮泡泡", "count": "remaining"}
