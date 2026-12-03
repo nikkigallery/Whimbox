@@ -391,16 +391,17 @@ if __name__ == '__main__':
     import time
     from whimbox.map.convert import convert_GameLoc_to_PngMapPx
     minimap = MiniMap()
-    # minimap.map_name = MAP_NAME_MIRALAND
+    minimap.map_name = MAP_NAME_MIRALAND
     # minimap.init_position((2800*2, 3920*2)) # 疯愿之子营地
     # minimap.init_position((3213*2, 2203*2)) # 花愿镇，搭配师协会
-    # minimap.init_position(convert_GameLoc_to_PngMapPx((-13351.5, -41940), MAP_NAME_MIRALAND))
-    # minimap.init_position((5650.7, 4531.5)) # 蓝龙
+    # minimap.init_position(convert_GameLoc_to_PngMapPx((-47836.359375, -48287.84765625), MAP_NAME_MIRALAND)) #心愿原野蓝龙
+    minimap.init_position(convert_GameLoc_to_PngMapPx((492938.4375, -245996.515625), MAP_NAME_MIRALAND)) # 茜尔梅斯圣枢
+    # minimap.init_position((32074.2, 15517.3)) # 茜尔梅斯圣枢下方广场水池
     # minimap.map_name = MAP_NAME_STARSEA
     # minimap.init_position((3087.6,2260.0)) # 海滩
     # minimap.init_position((2030.8, 1394.4)) # 晶簇之谷
-    minimap.map_name = MAP_NAME_HOME
-    minimap.init_position(convert_GameLoc_to_PngMapPx((4724.2218449652, 9033.282368272), MAP_NAME_HOME))
+    # minimap.map_name = MAP_NAME_HOME
+    # minimap.init_position(convert_GameLoc_to_PngMapPx((4724.2218449652, 9033.282368272), MAP_NAME_HOME))
 
     CV_DEBUG_MODE = True
     # 定位测试
