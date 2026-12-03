@@ -43,7 +43,7 @@ IconDailyRewardFeature2 = ImgIcon(print_log=LOG_WHEN_TRUE, threshold=0.99, ancho
 
 
 # loading界面
-IconUILoading = ImgIcon(print_log=LOG_NONE, threshold=0.99)
+IconUILoading = ImgIcon(print_log=LOG_NONE, threshold=0.995)
 
 # 大地图相关
 IconUIBigmap = ImgIcon(print_log=LOG_NONE, anchor=ANCHOR_BOTTOM_LEFT)
