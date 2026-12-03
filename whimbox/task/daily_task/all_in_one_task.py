@@ -16,9 +16,13 @@ from whimbox.map.convert import convert_GameLoc_to_PngMapPx
 from whimbox.common.handle_lib import HANDLE_OBJ
 from whimbox.common.scripts_manager import scripts_manager
 from whimbox.task.daily_task.xinghai_run_task import XinghaiRunTask
-from whimbox.ui.page_assets import page_bigmap
+from whimbox.ui.page_assets import page_bigmap, page_main
 from whimbox.ui.ui import ui_control
 from whimbox.common.energy_allocation import DEFAULT_ITEMS, normalize_energy_items
+from whimbox.ability.ability import ability_manager
+from whimbox.ability.cvar import ABILITY_NAME_SHAPESHIFTING, ABILITY_NAME_SNOW
+from whimbox.action.magnet import MagnetTask
+from whimbox.action.snow import SnowTask
 
 
 DEFAULT_STEP_CONFIG = [
@@ -35,6 +39,11 @@ STEP_RESULT_SUCCESS = "success"
 STEP_RESULT_FAILED = "failed"
 STEP_RESULT_SKIPPED = "skipped"
 
+PERSISTENT_ABILITY_OPTIONS = {
+    "扇套（化万相）": ABILITY_NAME_SHAPESHIFTING,
+    "姜饼人套（幸福雪未融）": ABILITY_NAME_SNOW,
+}
+
 
 class AllInOneTask(TaskTemplate):
     def __init__(self, session_id):
@@ -50,6 +59,7 @@ class AllInOneTask(TaskTemplate):
         self.post_custom_step_results = []
         self.change_account_enabled = global_config.get_bool("OneDragon", "change_account", False)
         self.finish_actions = self._load_finish_actions()
+        self.persistent_abilities = self._load_persistent_abilities()
         self.account_list = []
         self.finished_account_list = []
         self.current_account = ""
@@ -71,6 +81,12 @@ class AllInOneTask(TaskTemplate):
             key: global_config.get_bool("OneDragonDefaultSteps", key, True)
             for key, _, _ in DEFAULT_STEP_CONFIG
         }
+
+    def _load_persistent_abilities(self):
+        selected = global_config.get("OneDragon", "persistent_abilities", [])
+        if not isinstance(selected, list):
+            return []
+        return [ability for label, ability in PERSISTENT_ABILITY_OPTIONS.items() if label in selected]
 
     def _load_finish_actions(self):
         raw_actions = global_config.get("OneDragon", "auto_close_game", [])
@@ -136,6 +152,9 @@ class AllInOneTask(TaskTemplate):
 
         if self.default_step_enabled.get("step_dig", True):
             step_order.append("step_dig")
+
+        if self.persistent_abilities:
+            step_order.append("step_enable_persistent_abilities")
 
         if self.default_step_enabled.get("step_home_task", True):
             step_order.append("step_home_task")
@@ -360,6 +379,30 @@ class AllInOneTask(TaskTemplate):
         dig_task = daily_task.DigTaskV2(session_id=self.session_id)
         task_result = dig_task.task_run()
         self._set_default_step_result("step_dig", task_result)
+
+    @register_step("自动打开常驻能力")
+    def step_enable_persistent_abilities(self):
+        if self.need_stop():
+            return
+        try:
+            ui_control.ensure_page(page_main)
+            ready, message = ability_manager.init_need_ability(self.persistent_abilities)
+        except Exception:
+            if not self.need_stop():
+                logger.exception("常驻能力轮盘初始化失败")
+                self.log_to_gui("常驻能力轮盘初始化失败，跳过本步骤", is_error=True)
+            return
+        if not ready:
+            self.log_to_gui(message, is_error=True)
+            return
+
+        ability_tasks = {ABILITY_NAME_SHAPESHIFTING: MagnetTask, ABILITY_NAME_SNOW: SnowTask}
+        for ability in self.persistent_abilities:
+            if self.need_stop():
+                return
+            result = ability_tasks[ability](session_id=self.session_id).task_run()
+            if result.status == STATE_TYPE_STOP:
+                return
 
     @register_step("开始家园日常")
     def step_home_task(self):

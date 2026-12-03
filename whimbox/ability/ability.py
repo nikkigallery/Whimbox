@@ -42,6 +42,7 @@ class AbilityManager:
         self.jump_ability = None
         self.battle_ability = None
         self.is_shapeshifting = False
+        self.is_snow = False
 
     def get_current_ability(self):
         cap = itt.capture(anchor_posi=AreaAbilityButton.position)

@@ -78,6 +78,10 @@
         "关闭奇想盒",
         "关机"
     ],
+    "persistent_abilities": [
+        "扇套（化万相）",
+        "姜饼人套（幸福雪未融）"
+    ],
     "model_provider": [
         "openai",
         "anthropic",

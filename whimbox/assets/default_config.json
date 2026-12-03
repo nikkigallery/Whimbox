@@ -92,9 +92,9 @@
             "value": [],
             "description": "一条龙结束后，关闭游戏/奇想盒/电脑（可多选）"
         },
-        "start_magnet": {
-            "value": "false",
-            "description": "收集结晶时开启扇子套小技能"
+        "persistent_abilities": {
+            "value": [],
+            "description": "自动打开常驻能力"
         },
         "start_rhythms": {
             "value": "false",

@@ -51,11 +51,9 @@ class AutoPathTask(TaskTemplate):
         path_record: PathRecord=None,
         path_name: str=None,
         excepted_num=None,
-        should_magnet=False,
     ):
         super().__init__(session_id=session_id, name="auto_path_task")
         self.excepted_num = excepted_num # 期望的素材数量，获取到该数量后就停止
-        self.should_magnet = should_magnet
         self.step_sleep = 0.01
         if path_record is not None:
             self.path_info = path_record.info
@@ -260,6 +258,7 @@ class AutoPathTask(TaskTemplate):
             ACTION_FISHING_STAR: ABILITY_NAME_STAR_COLLECT,
             ACTION_BIG: ABILITY_NAME_BIG,
             ACTION_SHAPESHIFTING: ABILITY_NAME_SHAPESHIFTING,
+            ACTION_SNOW: ABILITY_NAME_SNOW,
             ACTION_MACHINE: ABILITY_NAME_MACHINE,
         }
         need_ability_set = set()
@@ -269,8 +268,6 @@ class AutoPathTask(TaskTemplate):
         if ABILITY_NAME_FISH in need_ability_set:
             if global_config.get_bool("OneDragon", "start_rhythms"):
                 need_ability_set.add(ABILITY_NAME_RHYTHMS)
-        if self.should_magnet:
-            need_ability_set.add(ABILITY_NAME_SHAPESHIFTING)
         return list(need_ability_set)
 
     @register_step("初始化中……")
@@ -511,6 +508,13 @@ class AutoPathTask(TaskTemplate):
                     else:
                         self.log_to_gui("测试跑图路线中，不进行化万相")
                         time.sleep(2)
+                elif self.target_point.action == ACTION_SNOW:
+                    if not self.path_info.test_mode:
+                        from whimbox.action.snow import SnowTask
+                        task_result = SnowTask(session_id=self.session_id).task_run()
+                    else:
+                        self.log_to_gui("测试跑图路线中，不开启姜饼人")
+                        time.sleep(2)
                 elif self.target_point.action == ACTION_CATCH_INSECT:
                     if not self.path_info.test_mode:
                         excepted_count = int(self.target_point.action_params or 1)
@@ -687,10 +691,6 @@ class AutoPathTask(TaskTemplate):
             # 校准视角旋转比例
             calibrate_view_rotation_ratio()
 
-            if self.should_magnet and (not ability_manager.is_shapeshifting):
-                from whimbox.action.magnet import MagnetTask
-                magnet_task = MagnetTask(session_id=self.session_id)
-                magnet_task.task_run()
         return is_end
 
 
@@ -788,7 +788,7 @@ class AutoPathTask(TaskTemplate):
 
 
 if __name__ == "__main__":
-    # task = AutoPathTask(session_id="debug", path_name="测试卡住2", should_magnet=False)
+    # task = AutoPathTask(session_id="debug", path_name="测试卡住2")
     task = AutoPathTask(session_id="debug", path_name="星海拾光_星光结晶收集_晶簇之谷")
     task_result = task.task_run()
     print(task_result.to_dict())
