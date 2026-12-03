@@ -17,12 +17,14 @@ class EnterGameTask(TaskTemplate):
             if "点击进入游戏" in text_box_dict:
                 AreaLoginOCR.click(target_box=text_box_dict["点击进入游戏"])
                 break
-         # 不停点击，直到进入loading界面
         while not self.need_stop():
             time.sleep(1)
-            itt.move_and_click((1920/2, 100)) # 点击屏幕中央上方区域，这块不怎么有UI，可以避免误点
-            if itt.get_img_existence(IconUILoading):
+            if self.need_stop():
+                return
+            if (itt.get_img_existence(IconUILoading)
+                    or itt.get_img_existence(IconPageMainFeature)):
                 break
+            itt.move_and_click((1920/2, 100)) # 点击屏幕中央上方区域，这块不怎么有UI，可以避免误点
         
     @register_step("加载游戏中……")
     def step_loading_game(self):
