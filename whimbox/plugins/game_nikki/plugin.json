@@ -230,6 +230,42 @@
       "description": "收集星光结晶",
       "input_schema": { "type": "object", "properties": {}, "required": [] },
       "output_schema": { "type": "object", "properties": { "status": { "type": "string" }, "message": { "type": "string" }, "data": {} } }
+    },
+    {
+      "id": "nikki.shuttle_adventure",
+      "name": "穿梭大冒险后台挂机",
+      "description": "后台自动循环穿梭大冒险小游戏。窗口被遮挡、非前台也能运行；需先在顶栏绑定客户端。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "max_rounds": { "type": "integer", "description": "循环次数，1-267，默认267" },
+          "initial_pplug": { "type": "number", "description": "当前已有噗灵数，仅用于估算总数" },
+          "ending_action": { "type": "string", "description": "全部完成后的操作：none / minimize / close_game / shutdown" },
+          "in_game_action": { "type": "string", "description": "全部完成后在游戏内按的键：none / bag / map" },
+          "allow_shutdown": { "type": "boolean", "description": "确认允许执行关机（仅 ending_action=shutdown 时生效）" },
+          "delay_scale": { "type": "number", "description": "延时缩放倍数，UE 后台输入滞后时调大" },
+          "dry_run": { "type": "boolean", "description": "空跑：只记录时间线，不发送任何按键" },
+          "fail_wait_sec": { "type": "number", "description": "等待结束转场超过该秒数判本轮失败，默认40" },
+          "recovery_click": { "type": "boolean", "description": "失败时临时借一次前台，识别并点击退出按钮，默认true" },
+          "handle_first_dialogue": { "type": "boolean", "description": "启动前检测NPC首次对话并点击开始游戏选项，默认true" }
+        },
+        "required": []
+      },
+      "output_schema": { "type": "object", "properties": { "status": { "type": "string" }, "message": { "type": "string" }, "data": {} } }
+    },
+    {
+      "id": "nikki.shuttle_adventure_calibrate",
+      "name": "校准穿梭大冒险单轮耗时",
+      "description": "后台真实跑 5-10 轮小游戏，从时间线日志算出平均单轮耗时并缓存，供挂机 ETA 复用。需先在顶栏绑定客户端。",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "calibration_rounds": { "type": "integer", "description": "校准轮数，5-10，默认 8" },
+          "delay_scale": { "type": "number", "description": "延时缩放倍数，需与后续挂机保持一致" }
+        },
+        "required": []
+      },
+      "output_schema": { "type": "object", "properties": { "status": { "type": "string" }, "message": { "type": "string" }, "data": {} } }
     }
   ]
 }

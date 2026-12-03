@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>奇想盒 · 区服绑定控件（参考实现）</title>
+<style>
+  :root {
+    --bg: #14161a; --panel: #1e2128; --panel-2: #262a33; --border: #333a46;
+    --text: #e6e9ef; --muted: #9aa3b2; --accent: #5b8def; --accent-2: #3a6fd0;
+    --ok: #3fb950; --warn: #d29922; --err: #f0556a; --radius: 8px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+         background: var(--bg); color: var(--text); font-size: 14px; }
+  /* 顶栏：全局绑定控件所在地（全 app 唯一一处） */
+  .topbar { display: flex; align-items: center; gap: 16px; padding: 10px 16px;
+            background: var(--panel); border-bottom: 1px solid var(--border); }
+  .brand { font-weight: 700; font-size: 16px; letter-spacing: .5px; }
+  .brand small { color: var(--muted); font-weight: 400; margin-left: 6px; font-size: 12px; }
+  .grow { flex: 1; }
+  .conn { display: flex; align-items: center; gap: 6px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--err); }
+  .dot.on { background: var(--ok); }
+  .conn input { width: 120px; background: var(--panel-2); border: 1px solid var(--border);
+                color: var(--text); border-radius: 6px; padding: 4px 6px; font-size: 12px; }
+  .btn { background: var(--accent); color: #fff; border: none; border-radius: 6px;
+         padding: 6px 12px; cursor: pointer; font-size: 13px; }
+  .btn:hover { background: var(--accent-2); }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .btn.ghost { background: var(--panel-2); border: 1px solid var(--border); color: var(--text); }
+  .bind { display: flex; align-items: center; gap: 8px; }
+  select { background: var(--panel-2); border: 1px solid var(--border); color: var(--text);
+           border-radius: 6px; padding: 6px 8px; min-width: 230px; font-size: 13px; }
+  select:disabled { opacity: .7; }
+  .badge { padding: 3px 9px; border-radius: 999px; font-size: 12px; border: 1px solid var(--border); }
+  .badge.ok { color: var(--ok); border-color: #2a5a33; }
+  .badge.warn { color: var(--warn); border-color: #5a4a1f; }
+  .badge.off { color: var(--muted); }
+  .mode { font-size: 11px; color: var(--muted); padding: 2px 6px; border: 1px dashed var(--border); border-radius: 4px; }
+  /* 页签：演示「一处放置、全局生效」——绑定控件不进这些分界面 */
+  .tabs { display: flex; gap: 2px; padding: 0 12px; background: var(--panel-2);
+          border-bottom: 1px solid var(--border); }
+  .tab { padding: 10px 16px; color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; }
+  .tab:hover { color: var(--text); }
+  .tab.active { color: var(--text); border-bottom-color: var(--accent); }
+  .content { padding: 24px 16px; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+          padding: 18px; max-width: 760px; }
+  .card h3 { margin: 0 0 10px; font-size: 15px; }
+  .card p { color: var(--muted); line-height: 1.7; margin: 6px 0; }
+  .note { margin-top: 14px; font-size: 12px; color: var(--muted); border-left: 3px solid var(--border); padding-left: 10px; }
+  .toast { position: fixed; right: 16px; bottom: 16px; background: var(--panel-2);
+           border: 1px solid var(--border); border-left: 3px solid var(--err); padding: 10px 14px;
+           border-radius: 6px; max-width: 360px; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  .toast.show { opacity: 1; }
+  code { background: var(--panel-2); padding: 1px 5px; border-radius: 4px; color: #cdd6e3; }
+</style>
+</head>
+<body>
+  <!-- ===== 顶栏：全局区服绑定控件（唯一一处） ===== -->
+  <div class="topbar">
+    <div class="brand">奇想盒 <small>区服绑定 · 参考实现</small></div>
+    <div class="grow"></div>
+
+    <div class="conn">
+      <span id="connDot" class="dot"></span>
+      <input id="host" value="127.0.0.1" />
+      <input id="port" value="8350" />
+      <button id="connectBtn" class="btn ghost">连接</button>
+    </div>
+
+    <div class="bind">
+      <select id="instanceSelect" disabled><option>未连接</option></select>
+      <span id="modeTag" class="mode">—</span>
+      <span id="bindBadge" class="badge off">未绑定</span>
+      <button id="refreshBtn" class="btn ghost" disabled>刷新</button>
+      <button id="autoBtn" class="btn" disabled>自动绑定</button>
+      <button id="unbindBtn" class="btn ghost" disabled>解绑</button>
+    </div>
+  </div>
+
+  <!-- ===== 页签：绑定控件不在这里面（仅演示布局） ===== -->
+  <div class="tabs">
+    <div class="tab active">一条龙配置</div>
+    <div class="tab">运行脚本</div>
+    <div class="tab">自动触发</div>
+    <div class="tab">运行宏</div>
+    <div class="tab">演奏脚本</div>
+  </div>
+
+  <div class="content">
+    <div class="card">
+      <h3>区服绑定控件使用说明</h3>
+      <p>本控件位于<strong>顶栏（app 外壳）</strong>，是全局唯一的区服/实例选择入口。所有功能页（一条龙配置、运行脚本、运行宏、演奏脚本）共享同一个后端绑定，<strong>无需各自放置</strong>。</p>
+      <p><strong>「自动触发」页例外</strong>：它作用于活动前台窗口（foreground），不读取后端绑定对象，因此该页不需要、也不应出现区服选择框。</p>
+      <p>控件行为由后端推送的 <code>mode</code> 决定：</p>
+      <p>· <code>no_instance</code>（0 个客户端）→ 下拉禁用，显示「未检测到游戏」。<br/>
+         · <code>single</code>（1 个客户端）→ 自动绑定，下拉禁用（单选不可改）。<br/>
+         · <code>multi</code>（≥2 个不同客户端，如国服+国际服）→ 自动绑默认区服，下拉可切换。</p>
+      <div class="note">
+        参考实现：当后端实例集合变化（增删 / 某客户端退出）时，会通过 WebSocket 推送
+        <code>event.game_instances_changed</code>，控件据此自动刷新，无需前端轮询。<br/>
+        真实后端监听 <code>ws://127.0.0.1:8350</code>，符合 <code>docs/protocol/core_rpc_schema.json</code> 的 JSON-RPC 2.0 契约。
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+<script>
+(function () {
+  "use strict";
+
+  var ws = null;
+  var nextId = 1;
+  var pending = {};            // id -> {resolve, reject}
+  var last = { instances: [], binding: null, mode: "no_instance" };
+
+  var $ = function (id) { return document.getElementById(id); };
+  var connDot = $("connDot"), hostEl = $("host"), portEl = $("port");
+  var connectBtn = $("connectBtn"), refreshBtn = $("refreshBtn"), autoBtn = $("autoBtn"), unbindBtn = $("unbindBtn");
+  var sel = $("instanceSelect"), modeTag = $("modeTag"), badge = $("bindBadge");
+
+  // ---- RPC 调用：请求带 id，回调按 id 关联 ----
+  function rpc(method, params) {
+    return new Promise(function (resolve, reject) {
+      if (!ws || ws.readyState !== 1) { reject(new Error("未连接")); return; }
+      var id = "c" + (nextId++);
+      pending[id] = { resolve: resolve, reject: reject };
+      ws.send(JSON.stringify({ jsonrpc: "2.0", id: id, method: method, params: params || {} }));
+    });
+  }
+
+  function toast(msg) {
+    var t = $("toast"); t.textContent = msg; t.classList.add("show");
+    clearTimeout(t._t); t._t = setTimeout(function () { t.classList.remove("show"); }, 3200);
+  }
+
+  function setConnected(on) {
+    connDot.classList.toggle("on", on);
+    connectBtn.textContent = on ? "已连接" : "连接";
+    refreshBtn.disabled = !on;
+    autoBtn.disabled = !on;
+    unbindBtn.disabled = !on;
+    if (!on) { sel.disabled = true; sel.innerHTML = "<option>未连接</option>"; modeTag.textContent = "—"; badge.textContent = "未绑定"; badge.className = "badge off"; }
+  }
+
+  // ---- 渲染：根据 instances / binding / mode 刷新控件 ----
+  function render(state) {
+    last = state || last;
+    var instances = last.instances || [];
+    var binding = last.binding || null;
+    var mode = last.mode || (instances.length ? (instances.length === 1 ? "single" : "multi") : "no_instance");
+
+    modeTag.textContent = mode;
+
+    // 下拉选项
+    sel.innerHTML = "";
+    if (mode === "no_instance") {
+      sel.disabled = true;
+      var o0 = document.createElement("option");
+      o0.textContent = "未检测到游戏"; o0.value = ""; sel.appendChild(o0);
+    } else {
+      // single 时禁用下拉（自动绑定，不可改）；multi 时可选
+      sel.disabled = (mode === "single");
+      instances.forEach(function (it) {
+        var o = document.createElement("option");
+        o.value = String(it.pid);
+        var title = it.title ? it.title.trim() : "(无标题)";
+        o.textContent = (it.server_label || it.server) + " · " + title + " · pid " + it.pid + (it.alive ? "" : " (已退出)");
+        sel.appendChild(o);
+      });
+      // 选中当前绑定
+      if (binding && binding.pid) { sel.value = String(binding.pid); }
+    }
+
+    // 绑定状态徽标
+    if (!binding || !binding.pid) {
+      badge.textContent = "未绑定"; badge.className = "badge off";
+      unbindBtn.disabled = true;
+    } else {
+      var bt = binding.title ? binding.title.trim() : "";
+      badge.textContent = (binding.server_label || binding.server) + " · " + bt + " · pid " + binding.pid + (binding.alive ? " · 运行中" : " · 已退出");
+      badge.className = "badge " + (binding.alive ? "ok" : "warn");
+      unbindBtn.disabled = false;
+    }
+  }
+
+  // ---- 消息分发：带 id 的是响应，否则是服务端通知 ----
+  function onMessage(ev) {
+    var msg;
+    try { msg = JSON.parse(ev.data); } catch (e) { return; }
+    if (msg.id !== undefined && msg.id !== null) {
+      var p = pending[String(msg.id)];
+      if (!p) { return; }
+      delete pending[String(msg.id)];
+      if (msg.error) { p.reject(new Error(msg.error.message + (msg.error.data ? " | " + JSON.stringify(msg.error.data) : ""))); }
+      else { p.resolve(msg.result); }
+    } else if (msg.method) {
+      // 通知：event.game_instances_changed
+      if (msg.method === "event.game_instances_changed") {
+        render(msg.params);
+        toast("检测到客户端变化，已自动刷新");
+      }
+    }
+  }
+
+  // ---- 初始拉取：连接后取实例 + 绑定 ----
+  function pullState() {
+    Promise.all([ rpc("handle.list_instances", {}), rpc("handle.get_binding", {}) ])
+      .then(function (res) {
+        render({ instances: res[0] || [], binding: res[1] || null,
+                 mode: (res[0] && res[0].length ? (res[0].length === 1 ? "single" : "multi") : "no_instance") });
+      })
+      .catch(function (e) { toast("拉取状态失败：" + e.message); });
+  }
+
+  function connect() {
+    if (ws) { try { ws.close(); } catch (e) {} }
+    var url = "ws://" + hostEl.value.trim() + ":" + portEl.value.trim();
+    ws = new WebSocket(url);
+    ws.onopen = function () { setConnected(true); pullState(); };
+    ws.onclose = function () { setConnected(false); toast("连接已断开"); };
+    ws.onerror = function () { setConnected(false); };
+    ws.onmessage = onMessage;
+  }
+
+  // ---- 事件绑定 ----
+  connectBtn.onclick = connect;
+
+  refreshBtn.onclick = function () {
+    pullState();
+    toast("已刷新");
+  };
+
+  autoBtn.onclick = function () {
+    rpc("handle.auto_bind", {})
+      .then(function (r) { render({ instances: last.instances, binding: r.binding, mode: r.mode }); toast("已自动绑定：" + (r.mode || "")); })
+      .catch(function (e) { toast("自动绑定失败：" + e.message); });
+  };
+
+  unbindBtn.onclick = function () {
+    rpc("handle.unbind", {})
+      .then(function (r) { render({ instances: last.instances, binding: r.binding, mode: last.mode }); toast("已解绑"); })
+      .catch(function (e) { toast("解绑失败：" + e.message); });
+  };
+
+  // multi 模式下，用户切换下拉 -> 绑定到指定实例
+  sel.onchange = function () {
+    var pid = parseInt(sel.value, 10);
+    if (!pid) { return; }
+    rpc("handle.bind_instance", { pid: pid })
+      .then(function (r) {
+        if (!r.ok) { toast("绑定失败（实例可能已退出）"); pullState(); return; }
+        render({ instances: last.instances, binding: r.binding, mode: last.mode });
+        toast("已绑定到 pid " + pid);
+      })
+      .catch(function (e) {
+        toast("切换绑定失败：" + e.message);
+        pullState(); // 失败则还原下拉到当前绑定
+      });
+  };
+
+  // 页面加载即尝试连接
+  connect();
+})();
+</script>
+</body>
+</html>

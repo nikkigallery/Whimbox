@@ -19,7 +19,7 @@ from whimbox.task.background_task import BackgroundFeature, background_manager
 from whimbox.weixin_service import weixin_service
 
 
-UNHANDLED = object()
+from whimbox.rpc_common import UNHANDLED
 
 _setting_options_cache: Dict[str, Any] | None = None
 _last_map_mask_window_refresh = 0.0

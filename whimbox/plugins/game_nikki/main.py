@@ -24,6 +24,7 @@ from whimbox.task.daily_task.xinghai_run_task import XinghaiRunTask
 from whimbox.task.macro_task.record_macro_task import RecordMacroTask
 from whimbox.task.macro_task.run_macro_task import RunMacroTask
 from whimbox.task.mira_crown_task.mira_crown_task import MiraCrownTask
+from whimbox.task.minigame_task.shuttle_adventure_task import ShuttleAdventureTask
 from whimbox.task.navigation_task.auto_path_task import AutoPathTask
 from whimbox.task.navigation_task.record_path_task import RecordPathTask
 from whimbox.task.photo_task.daily_photo_task import DailyPhotoTask
@@ -93,6 +94,34 @@ def _with_windows_notify(func):
         return result
 
     return wrapper
+
+
+def run_shuttle_adventure(session_id: str, input: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
+    """True-background mini-game loop.
+
+    Deliberately NOT decorated with ``_with_game_check``: that helper calls
+    ``HANDLE_OBJ.set_foreground()``, which would defeat the whole purpose.
+    """
+    if not HANDLE_OBJ.is_alive():
+        HANDLE_OBJ.refresh_handle()
+    if not HANDLE_OBJ.is_alive():
+        return _error("没有已绑定的游戏窗口，请先在顶栏绑定客户端")
+    return TaskAdapter.run(ShuttleAdventureTask, session_id, input, context)
+
+
+def run_shuttle_adventure_calibration(
+    session_id: str, input: Dict[str, Any], context: Dict[str, Any]
+) -> Dict[str, Any]:
+    """Standalone calibration entry: 5-10 real rounds, then cache the average."""
+    if not HANDLE_OBJ.is_alive():
+        HANDLE_OBJ.refresh_handle()
+    if not HANDLE_OBJ.is_alive():
+        return _error("没有已绑定的游戏窗口，请先在顶栏绑定客户端")
+    payload = dict(input or {})
+    payload["calibration_only"] = True
+    payload["recalibrate"] = True
+    payload["dry_run"] = False  # a calibration must play real rounds
+    return TaskAdapter.run(ShuttleAdventureTask, session_id, payload, context)
 
 
 @_with_game_check
@@ -348,4 +377,6 @@ TOOL_FUNCS = {
     "nikki.xinghai": run_xinghai,
     "nikki.mira_crown": run_mira_crown,
     "nikki.xinghai_run": run_xinghai_run,
+    "nikki.shuttle_adventure": run_shuttle_adventure,
+    "nikki.shuttle_adventure_calibrate": run_shuttle_adventure_calibration,
 }
