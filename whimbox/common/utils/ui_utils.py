@@ -148,17 +148,21 @@ def scroll_find_click(area: Area, target, threshold=0, hsv_limit=None, scale=0, 
         str_match_mode: 字符串匹配模式，0为完全匹配，1为包含匹配
         click_offset: 点击偏移量，tuple(x, y)
         need_scroll: 是否需要滚动，默认True
-        scroll_disatance: 一次滚动距离，默认15
+        scroll_distance: 一次滚动距离，默认15
     
     Returns:
         bool: 是否找到目标
     '''
     box = None
-    cap = itt.capture(anchor_posi = area.position)
+    stop_flag = get_current_stop_flag()
+    if stop_flag.is_set():
+        return False
+    position = area.position
+    cap = itt.capture(anchor_posi=position)
+    scroll_pos = (position.x2, position.y2)
     is_first_time = True
     while True:
-        stop_flag = get_current_stop_flag()
-        if stop_flag.is_set():
+        if stop_flag.is_set() or cap is None or not cap.size:
             return False
         if isinstance(target, ImgIcon):
             target_img = target.image
@@ -219,23 +223,12 @@ def scroll_find_click(area: Area, target, threshold=0, hsv_limit=None, scale=0, 
             # 如果第一次没找到目标，就先把画面滚到顶，再开始寻找
             if is_first_time:
                 logger.info(f"第一次没找到目标，先把画面滚到顶")
-                cap = scroll_to_top(area)
+                cap, scroll_pos = _scroll_area_to_top(position, stop_flag)
                 is_first_time = False
             else:
-                # 如果没找到目标，就把鼠标移到area的右下角，向下滚动
-                # todo: 支持expand，不过暂时没什么关系
-                scroll_posi = (area.position.x2, area.position.y2)
-                itt.move_to(scroll_posi, anchor=area.position.anchor)
-                itt.middle_scroll(-scroll_distance)
-                time.sleep(0.2)
-
-                # 如果画面不再变化，说明滚到底了
-                new_cap = itt.capture(anchor_posi = area.position)
-                rate = similar_img(cap, new_cap)
-                if rate > 0.99:
+                cap, changed, scroll_pos = _scroll_area(position, -scroll_distance, scroll_pos, stop_flag)
+                if not changed:
                     break
-                else:
-                    cap = new_cap
         else:
             break
         
@@ -247,23 +240,44 @@ def scroll_find_click(area: Area, target, threshold=0, hsv_limit=None, scale=0, 
         return False
 
 
-def scroll_to_top(area: Area):
-    # 鼠标移到area的右下角
-    # todo: 支持expand，不过暂时没什么关系
-    scroll_posi = (area.position.x2, area.position.y2)
-    itt.move_to(scroll_posi, anchor=area.position.anchor)
-    last_cap = itt.capture(anchor_posi=area.position)
-    while True:
-        stop_flag = get_current_stop_flag()
+def _scroll_area(position, distance, scroll_pos, stop_flag):
+    """滚动一次并检查区域截图；没有变化时换一个位置重试一次。"""
+    corner = (position.x2, position.y2)
+    inset = (max(position.x1 + 1, position.x2 - 50), max(position.y1 + 1, position.y2 - 50))
+    alternate = inset if scroll_pos == corner else corner
+    candidates = (scroll_pos, alternate) if alternate != scroll_pos else (scroll_pos,)
+    after = None
+    for candidate in candidates:
         if stop_flag.is_set():
-            return last_cap
-        itt.middle_scroll(15)
+            return None, False, scroll_pos
+        itt.move_to(candidate, anchor=position.anchor)
+        # 移动鼠标后的画面作基准，避免把悬停样式误判为滚动。
+        before = itt.capture(anchor_posi=position)
+        if stop_flag.is_set() or before is None or not before.size:
+            return None, False, scroll_pos
+        itt.middle_scroll(distance)
         time.sleep(0.2)
-        new_cap = itt.capture(anchor_posi=area.position)
-        rate = similar_img(last_cap, new_cap)
-        if rate > 0.99:
-            return new_cap
-        last_cap = new_cap
+        if stop_flag.is_set():
+            return None, False, scroll_pos
+        after = itt.capture(anchor_posi=position)
+        if after is None or not after.size:
+            return None, False, scroll_pos
+        if not np.array_equal(before, after) and similar_img(before, after) <= 0.99:
+            return after, True, candidate
+    return after, False, scroll_pos
+
+
+def _scroll_area_to_top(position, stop_flag):
+    scroll_pos = (position.x2, position.y2)
+    while True:
+        cap, changed, scroll_pos = _scroll_area(position, 15, scroll_pos, stop_flag)
+        if not changed:
+            return cap, scroll_pos
+
+
+def scroll_to_top(area: Area):
+    cap, _ = _scroll_area_to_top(area.position, get_current_stop_flag())
+    return cap
 
     
 def wait_until_appear_then_click(obj, retry_time=3):
