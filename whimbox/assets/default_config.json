@@ -33,6 +33,18 @@
         "enable_windows_notification": {
             "value": "false",
             "description": "一条龙完成后发送Windows通知"
+        },
+        "bind_by_window_title": {
+            "value": "true",
+            "description": "按窗口标题绑定游戏窗口（支持多开时区分国服/国际服；关闭则按进程名绑定）"
+        },
+        "window_title": {
+            "value": "",
+            "description": "自定义游戏窗口标题（留空则依次尝试：无限暖暖/無限暖暖/Infinity Nikki）"
+        },
+        "default_server": {
+            "value": "",
+            "description": "双开/多开时默认绑定的区服（cn/steam/global/bilibili），留空=绑定首个检测到的实例"
         }
     },
     "BackgroundTask": {
