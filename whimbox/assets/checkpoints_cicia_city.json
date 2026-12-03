@@ -1,0 +1,335 @@
+
+{
+    "miraland": [
+        {
+            "region": "西西亚城",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "珀索德菈湾",
+            "position": [
+                555049.625,
+                -408211.71875
+            ]
+        },
+        {
+            "region": "西西亚城",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "西西亚艺术学院正门",
+            "position": [
+                698446.125,
+                -428261.375
+            ]
+        },
+        {
+            "region": "西西亚城",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "茵格丽德花园",
+            "position": [
+                684343.0625,
+                -436384.28125
+            ]
+        },
+        {
+            "region": "西西亚城",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "白日梦艺术之家",
+            "position": [
+                710071.375,
+                -475862.09375
+            ]
+        },
+        {
+            "region": "西西亚城",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "女王十字中央车站前",
+            "position": [
+                737988.125,
+                -458461.21875
+            ]
+        },
+        {
+            "region": "西西亚城",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "瑟薇兰庭园",
+            "position": [
+                723977.6875,
+                -434910.8125
+            ]
+        },
+        {
+            "region": "西西亚城",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "勒芙莱艺术博物馆",
+            "position": [
+                769623.0,
+                -437058.90625
+            ]
+        },
+        {
+            "region": "西西亚城",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "艾图瓦勒街区",
+            "position": [
+                750539.4375,
+                -430872.21875
+            ]
+        },
+        {
+            "region": "西西亚城",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "佩黎赫步行街",
+            "position": [
+                727379.9375,
+                -410067.59375
+            ]
+        },
+        {
+            "region": "西西亚城",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "乐佳朵街区",
+            "position": [
+                714980.0625,
+                -405165.625
+            ]
+        },
+        {
+            "region": "西西亚城",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "法以亚大酒店",
+            "position": [
+                770447.0,
+                -414574.6875
+            ]
+        },
+        {
+            "region": "西西亚城",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "西西亚搭配师协会前",
+            "position": [
+                754845.0625,
+                -401494.40625
+            ]
+        },
+        {
+            "region": "西西亚城",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "瑰庭南岸东侧桥前",
+            "position": [
+                750258.4375,
+                -368884.03125
+            ]
+        },
+        {
+            "region": "西西亚城",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "爱可拉音乐厅",
+            "position": [
+                731693.6875,
+                -386965.6875
+            ]
+        },
+        {
+            "region": "西西亚城",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "暮歌公馆",
+            "position": [
+                719379.875,
+                -361226.96875
+            ]
+        },
+        {
+            "region": "西西亚城",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "蒂多尼村",
+            "position": [
+                721047.1875,
+                -327287.1875
+            ]
+        },
+        {
+            "region": "西西亚城",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "蒂多尼村西侧洞窟入口",
+            "position": [
+                698343.1875,
+                -326968.75
+            ]
+        },
+        {
+            "region": "西西亚城",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "阿蕾格斯岛岸边",
+            "position": [
+                842059.75,
+                -442992.65625
+            ]
+        },
+        {
+            "region": "西西亚城",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "瓦芙洛尔村东侧河畔",
+            "position": [
+                645864.4375,
+                -443658.46875
+            ]
+        },
+        {
+            "region": "西西亚城",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "瓦芙洛尔村",
+            "position": [
+                639488.5,
+                -424254.125
+            ]
+        },
+        {
+            "region": "西西亚城",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "西西亚艺术学院前广场",
+            "position": [
+                707801.125,
+                -420303.3125
+            ]
+        },
+        {
+            "region": "西西亚城",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "丽维埃拉广场",
+            "position": [
+                772063.8125,
+                -393097.9375
+            ]
+        },
+        {
+            "region": "西西亚城",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "百舸街入口",
+            "position": [
+                729026.5625,
+                -445406.625
+            ]
+        },
+        {
+            "region": "西西亚城",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "松香街东侧",
+            "position": [
+                720940.75,
+                -449803.0
+            ]
+        },
+        {
+            "region": "西西亚城",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "芳音许愿角",
+            "position": [
+                710377.6875,
+                -450640.375
+            ]
+        },
+        {
+            "region": "西西亚城",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "蒙克莱坡地",
+            "position": [
+                706181.375,
+                -388249.34375
+            ]
+        },
+        {
+            "region": "西西亚城",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "柯尔蒂河畔",
+            "position": [
+                741666.25,
+                -410874.28125
+            ]
+        },
+        {
+            "region": "西西亚城",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "珀索德菈湾西侧洞窟",
+            "position": [
+                537941.0625,
+                -419276.9375
+            ]
+        },
+        {
+            "region": "西西亚城",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "艺术的裂隙",
+            "position": [
+                760762.5625,
+                -405204.0
+            ]
+        },
+        {
+            "region": "西西亚城",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "“理想之城”",
+            "position": [
+                688706.6875,
+                -434098.21875
+            ]
+        }
+    ]
+}

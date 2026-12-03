@@ -1,0 +1,334 @@
+{
+    "miraland": [
+        {
+            "region": "茜尔梅斯",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "澄净之冠",
+            "position": [
+                515296.84375,
+                -304199.40625
+            ]
+        },
+        {
+            "region": "茜尔梅斯",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "生机温室",
+            "position": [
+                507794.71875,
+                -303987.8125
+            ]
+        },
+        {
+            "region": "茜尔梅斯",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "圣律之冠",
+            "position": [
+                530169.4375,
+                -250668.703125
+            ]
+        },
+        {
+            "region": "茜尔梅斯",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "沐光街区",
+            "position": [
+                514913.8125,
+                -263023.0
+            ]
+        },
+        {
+            "region": "茜尔梅斯",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "启思广场",
+            "position": [
+                507785.84375,
+                -254319.96875
+            ]
+        },
+        {
+            "region": "茜尔梅斯",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "星芒集市",
+            "position": [
+                509939.40625,
+                -271025.71875
+            ]
+        },
+        {
+            "region": "茜尔梅斯",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "圣枢隐修院",
+            "position": [
+                491757.875,
+                -275769.1875
+            ]
+        },
+        {
+            "region": "茜尔梅斯",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "甘露苗圃",
+            "position": [
+                510452.46875,
+                -243011.796875
+            ]
+        },
+        {
+            "region": "茜尔梅斯",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "摇篮",
+            "position": [
+                501515.78125,
+                -249704.5625
+            ]
+        },
+        {
+            "region": "茜尔梅斯",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "创造之冠",
+            "position": [
+                559316.5,
+                -277960.1875
+            ]
+        },
+        {
+            "region": "茜尔梅斯",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "溯生炼金院",
+            "position": [
+                556508.8125,
+                -265552.90625
+            ]
+        },
+        {
+            "region": "茜尔梅斯",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "露珀之家",
+            "position": [
+                548235.1875,
+                -263868.0625
+            ]
+        },
+        {
+            "region": "茜尔梅斯",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "表达之冠",
+            "position": [
+                577789.375,
+                -313995.28125
+            ]
+        },
+        {
+            "region": "茜尔梅斯",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "神思博艺馆",
+            "position": [
+                566757.125,
+                -309050.1875
+            ]
+        },
+        {
+            "region": "茜尔梅斯",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "沉雾码头",
+            "position": [
+                560763.6875,
+                -299129.34375
+            ]
+        },
+        {
+            "region": "茜尔梅斯·浊息之沼",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "迷失之冠",
+            "position": [
+                617240.875,
+                -352698.375
+            ]
+        },
+        {
+            "region": "茜尔梅斯·浊息之沼",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "浊息之沼观测站",
+            "position": [
+                617019.3125,
+                -340936.5
+            ]
+        },
+        {
+            "region": "茜尔梅斯·浊息之沼",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "浊息之沼晶石矿洞",
+            "position": [
+                631638.5625,
+                -328638.15625
+            ]
+        },
+        {
+            "region": "茜尔梅斯·浊息之沼",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "游“鱼”的梦乡",
+            "position": [
+                630389.25,
+                -315471.0
+            ]
+        },
+        {
+            "region": "茜尔梅斯·浊息之沼",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "沉谷",
+            "position": [
+                606032.5,
+                -321716.0625
+            ]
+        },
+        {
+            "region": "茜尔梅斯",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "迷岸雾林",
+            "position": [
+                573879.75,
+                -388518.90625
+            ]
+        },
+        {
+            "region": "茜尔梅斯·浊息之沼",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "浊息之沼",
+            "position": [
+                600041.5625,
+                -365703.28125
+            ]
+        },
+        {
+            "region": "茜尔梅斯",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "残光之冠",
+            "position": [
+                552469.25,
+                -207139.265625
+            ]
+        },
+        {
+            "region": "茜尔梅斯",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "灰幕庄园",
+            "position": [
+                566324.5,
+                -203525.65625
+            ]
+        },
+        {
+            "region": "茜尔梅斯",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "瓦蕾尔大酒店",
+            "position": [
+                540719.625,
+                -236997.21875
+            ]
+        },
+        {
+            "region": "茜尔梅斯",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "颂歌圣厅废墟",
+            "position": [
+                580813.3125,
+                -280542.53125
+            ]
+        },
+        {
+            "region": "茜尔梅斯",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "旧轨安睡地",
+            "position": [
+                541891.8125,
+                -305720.0625
+            ]
+        },
+        {
+            "region": "茜尔梅斯",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "美学之树",
+            "position": [
+                522718.1875,
+                -283532.71875
+            ]
+        },
+        {
+            "region": "茜尔梅斯·浊息之沼",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "晦水浅泽",
+            "position": [
+                609524.4375,
+                -360240.28125
+            ]
+        },
+        {
+            "region": "茜尔梅斯",
+            "province": "西西亚",
+            "map": "miraland",
+            "type": "teleporter",
+            "name": "圣枢",
+            "position": [
+                492938.4375,
+                -245996.515625
+            ]
+        }
+    ]
+}

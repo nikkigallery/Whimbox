@@ -620,6 +620,9 @@
   "IconMonopolyTicketFeature": {
     "rel_path": "imgs\\Windows\\UI\\event\\roll_dice\\IconMonopolyTicketFeature.png"
   },
+  "IconMovementSpotJump": {
+    "rel_path": "imgs\\Windows\\General\\IconMovementSpotJump.png"
+  },
   "IconMovementWalk": {
     "rel_path": "imgs\\Windows\\General\\IconMovementWalk.png"
   },
@@ -1214,17 +1217,17 @@
   "imgs_index": {
     "rel_path": "imgs\\imgs_index.json"
   },
-  "w01_v12": {
-    "rel_path": "imgs\\Maps\\w01_v12.png"
+  "w01_v13": {
+    "rel_path": "imgs\\Maps\\w01_v13.png"
   },
-  "w01_v12_luma_0125x": {
-    "rel_path": "imgs\\Maps\\w01_v12_luma_0125x.png"
+  "w01_v13_luma_0125x": {
+    "rel_path": "imgs\\Maps\\w01_v13_luma_0125x.png"
   },
-  "w01_v12_luma_05x": {
-    "rel_path": "imgs\\Maps\\w01_v12_luma_05x.png"
+  "w01_v13_luma_05x": {
+    "rel_path": "imgs\\Maps\\w01_v13_luma_05x.png"
   },
-  "w01_v12_mask_0125x": {
-    "rel_path": "imgs\\Maps\\w01_v12_mask_0125x.png"
+  "w01_v13_mask_0125x": {
+    "rel_path": "imgs\\Maps\\w01_v13_mask_0125x.png"
   },
   "w14000000_v2": {
     "rel_path": "imgs\\Maps\\w14000000_v2.png"
