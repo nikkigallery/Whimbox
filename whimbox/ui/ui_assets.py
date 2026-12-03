@@ -202,6 +202,9 @@ IconAbilityStarCollect = ImgIcon() # 采星
 IconAbilityMachine = ImgIcon() # 械控
 IconAbilityMachineInfuse = ImgIcon() # 械控注入
 IconAbilityMachineExtract = ImgIcon() # 械控抽取
+IconAbilitySnow = ImgIcon() # 幸福雪未融
+IconAbilitySnowSub = ImgIcon(threshold=0.85, hsv_limit=([0, 0, 210], [30, 70, 255]), anchor=ANCHOR_BOTTOM_RIGHT)
+IconAbilitySnowQuit = ImgIcon(threshold=0.85, hsv_limit=([0, 0, 210], [30, 70, 255]), anchor=ANCHOR_BOTTOM_RIGHT)
 AreaAbilityChange = Area(anchor=ANCHOR_RIGHT_CENTER)
 ButtonAbilitySave = Button(print_log=LOG_WHEN_TRUE, anchor=ANCHOR_BOTTOM_RIGHT)
 AreaAbilityPlanChangeButton = Area(anchor=ANCHOR_TOP_LEFT)
