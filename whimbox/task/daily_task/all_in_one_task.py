@@ -39,6 +39,13 @@ STEP_RESULT_SUCCESS = "success"
 STEP_RESULT_FAILED = "failed"
 STEP_RESULT_SKIPPED = "skipped"
 
+ENERGY_REALM_LABELS = {
+    "weekly": "周本",
+    "monster": "魔物试炼幻境",
+    "bless": "祝福闪光幻境",
+    "material": "素材激化幻境",
+}
+
 PERSISTENT_ABILITY_OPTIONS = {
     "扇套（化万相）": ABILITY_NAME_SHAPESHIFTING,
     "姜饼人套（幸福雪未融）": ABILITY_NAME_SNOW,
@@ -50,13 +57,7 @@ class AllInOneTask(TaskTemplate):
         super().__init__(session_id=session_id, name="all_in_one_task")
         self.is_already_in_game = False
         self.is_in_home = True
-        self.default_step_states = {
-            key: STEP_RESULT_SKIPPED for key, _, _ in DEFAULT_STEP_CONFIG
-        }
-        self.has_meteor_today = False
-        self.bless_sparkle_full = False
-        self.pre_custom_step_results = []
-        self.post_custom_step_results = []
+        self._reset_account_result_state()
         self.change_account_enabled = global_config.get_bool("OneDragon", "change_account", False)
         self.finish_actions = self._load_finish_actions()
         self.persistent_abilities = self._load_persistent_abilities()
@@ -185,22 +186,25 @@ class AllInOneTask(TaskTemplate):
         self.default_step_states = {
             key: STEP_RESULT_SKIPPED for key, _, _ in DEFAULT_STEP_CONFIG
         }
+        self.default_step_states["step_zhaoxi"] = STEP_RESULT_SKIPPED
+        self.energy_failed_items = []
         self.has_meteor_today = False
         self.bless_sparkle_full = False
         self.pre_custom_step_results = []
         self.post_custom_step_results = []
 
+    def _current_result_data(self):
+        return {
+            "default_steps": dict(self.default_step_states),
+            "energy_failed_items": list(self.energy_failed_items),
+            "has_meteor_today": self.has_meteor_today,
+            "bless_sparkle_full": self.bless_sparkle_full,
+            "pre_custom_steps": [dict(item) for item in self.pre_custom_step_results],
+            "post_custom_steps": [dict(item) for item in self.post_custom_step_results],
+        }
+
     def _snapshot_current_account_result(self):
-        self.account_results.append(
-            {
-                "account_name": self.current_account,
-                "default_steps": dict(self.default_step_states),
-                "has_meteor_today": self.has_meteor_today,
-                "bless_sparkle_full": self.bless_sparkle_full,
-                "pre_custom_steps": [dict(item) for item in self.pre_custom_step_results],
-                "post_custom_steps": [dict(item) for item in self.post_custom_step_results],
-            }
-        )
+        self.account_results.append({"account_name": self.current_account, **self._current_result_data()})
         self._reset_account_result_state()
 
     def _set_default_step_result(self, key, task_result):
@@ -254,8 +258,8 @@ class AllInOneTask(TaskTemplate):
             return self._run_custom_macro(step.get("script_name", ""))
         return TaskResult(status=STATE_TYPE_FAILED, message=f"不支持的步骤类型：{step_type}")
 
-    def _format_default_summary_line(self, key, label):
-        status = self.default_step_states.get(key, STEP_RESULT_SKIPPED)
+    @staticmethod
+    def _format_default_summary_line(status, label):
         if status == STEP_RESULT_SUCCESS:
             return f"✅{label}已完成"
         if status == STEP_RESULT_SKIPPED:
@@ -275,31 +279,38 @@ class AllInOneTask(TaskTemplate):
         return f"❌{title}失败"
 
     def _format_account_summary_lines(self, account_result):
-        account_name = account_result.get("account_name", 1)
-        msg_lines = [f"账号{account_name}："]
-        default_steps = account_result.get("default_steps", {})
+        return [f"账号{account_result.get('account_name', 1)}：", *self._format_result_summary_lines(account_result)]
+
+    def _format_result_summary_lines(self, result_data):
+        msg_lines = []
+        default_steps = result_data.get("default_steps", {})
         for key, _, label in DEFAULT_STEP_CONFIG:
             status = default_steps.get(key, STEP_RESULT_SKIPPED)
-            if status == STEP_RESULT_SUCCESS:
-                msg_lines.append(f"✅{label}已完成")
-            elif status == STEP_RESULT_SKIPPED:
-                msg_lines.append(f"⏭️{label}已跳过")
-            else:
-                msg_lines.append(f"❌{label}未完成")
+            if key == "step_energy_allocation":
+                line = self._format_default_summary_line(status, "体力分配")
+                failed_items = result_data.get("energy_failed_items", [])
+                if status == STEP_RESULT_FAILED and failed_items:
+                    line += f"：{'、'.join(failed_items)}"
+                msg_lines.append(line)
+                msg_lines.append(self._format_default_summary_line(
+                    default_steps.get("step_zhaoxi", STEP_RESULT_SKIPPED), "朝夕心愿"
+                ))
+                continue
+            msg_lines.append(self._format_default_summary_line(status, label))
 
-        if account_result.get("has_meteor_today"):
+        if result_data.get("has_meteor_today"):
             msg_lines.append("❗发现今日有巨陨星❗")
 
-        if account_result.get("bless_sparkle_full"):
+        if result_data.get("bless_sparkle_full"):
             msg_lines.append("❗祝福闪光已满，请及时清理，避免无法继续获取❗")
 
-        pre_custom_steps = account_result.get("pre_custom_steps", [])
+        pre_custom_steps = result_data.get("pre_custom_steps", [])
         if pre_custom_steps:
             msg_lines.append("前置步骤：")
             for item in pre_custom_steps:
                 msg_lines.append(self._format_custom_summary_line(item))
 
-        post_custom_steps = account_result.get("post_custom_steps", [])
+        post_custom_steps = result_data.get("post_custom_steps", [])
         if post_custom_steps:
             msg_lines.append("后置步骤：")
             for item in post_custom_steps:
@@ -423,7 +434,9 @@ class AllInOneTask(TaskTemplate):
     def step_energy_allocation(self):
         enabled = [item for item in self.energy_items if item["enabled"]]
         planned_realm_types = {item["type"] for item in enabled if item["type"] in ("material", "bless", "monster")}
-        failed = False
+        self.energy_failed_items = []
+        self.default_step_states["step_zhaoxi"] = STEP_RESULT_SKIPPED
+        energy_ran = False
         stopped = False
         claim_zhaoxi_reward = False
         for index, item in enumerate(enabled):
@@ -461,29 +474,30 @@ class AllInOneTask(TaskTemplate):
             else:
                 count_label = f"{count}次" if count != "remaining" else "消耗剩余能量"
                 self.log_to_gui(f"体力分配：{target} {count_label}")
+            energy_ran |= kind in ENERGY_REALM_LABELS
             result = task.task_run()
             result_data = result.data if isinstance(result.data, dict) else {}
             self.bless_sparkle_full |= bool(result_data.get("bless_sparkle_full"))
             if result.status == STATE_TYPE_STOP:
                 stopped = True
                 break
-            if result.status != STATE_TYPE_SUCCESS:
-                failed = True
-        if claim_zhaoxi_reward and not stopped:
-            if self.need_stop():
-                stopped = True
-            else:
-                self.log_to_gui("体力分配：领取朝夕心愿奖励")
-                result = daily_task.ZhaoxiTask(
-                    session_id=self.session_id, energy_allocation_mode=True, reward_phase="claim"
-                ).task_run()
-                if result.status == STATE_TYPE_STOP:
-                    stopped = True
-                elif result.status != STATE_TYPE_SUCCESS:
-                    failed = True
+            if kind in ENERGY_REALM_LABELS and result.status != STATE_TYPE_SUCCESS:
+                label = ENERGY_REALM_LABELS[kind]
+                if kind != "weekly":
+                    label += f"（{target}）"
+                if label not in self.energy_failed_items:
+                    self.energy_failed_items.append(label)
         self.default_step_states["step_energy_allocation"] = (
-            STEP_RESULT_FAILED if failed else STEP_RESULT_SKIPPED if stopped or not enabled else STEP_RESULT_SUCCESS
+            STEP_RESULT_FAILED if self.energy_failed_items
+            else STEP_RESULT_SKIPPED if stopped or not energy_ran else STEP_RESULT_SUCCESS
         )
+        if claim_zhaoxi_reward and not stopped and not self.need_stop():
+            self.log_to_gui("体力分配：领取朝夕心愿奖励")
+            result = daily_task.ZhaoxiTask(
+                session_id=self.session_id, energy_allocation_mode=True, reward_phase="claim"
+            ).task_run()
+            # 只以最后重新读取心愿分数的结果汇总，不受副本失败或准备阶段影响。
+            self._set_default_step_result("step_zhaoxi", result)
 
     @register_step("收集星光结晶")
     def step4(self):
@@ -592,35 +606,11 @@ class AllInOneTask(TaskTemplate):
             )
             return
 
-        msg_lines = ["任务结果如下："]
-        for key, _, label in DEFAULT_STEP_CONFIG:
-            msg_lines.append(self._format_default_summary_line(key, label))
-
-        if self.has_meteor_today:
-            msg_lines.append("❗发现今日有巨陨星❗")
-
-        if self.bless_sparkle_full:
-            msg_lines.append("❗祝福闪光已满，请及时清理，避免无法继续获取❗")
-
-        if self.pre_custom_step_results:
-            msg_lines.append("前置步骤：")
-            for item in self.pre_custom_step_results:
-                msg_lines.append(self._format_custom_summary_line(item))
-
-        if self.post_custom_step_results:
-            msg_lines.append("后置步骤：")
-            for item in self.post_custom_step_results:
-                msg_lines.append(self._format_custom_summary_line(item))
-
+        result_data = self._current_result_data()
+        msg_lines = ["任务结果如下：", *self._format_result_summary_lines(result_data)]
         self.update_task_result(
             message="\n".join(msg_lines),
-            data={
-                "default_steps": dict(self.default_step_states),
-                "has_meteor_today": self.has_meteor_today,
-                "bless_sparkle_full": self.bless_sparkle_full,
-                "pre_custom_steps": list(self.pre_custom_step_results),
-                "post_custom_steps": list(self.post_custom_step_results),
-            },
+            data=result_data,
         )
 
     @register_step("执行一条龙结束操作")

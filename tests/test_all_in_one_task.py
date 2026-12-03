@@ -2,12 +2,14 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from whimbox.common.energy_allocation import DEFAULT_ITEMS
 from whimbox.task.daily_task.all_in_one_task import (
-    DEFAULT_STEP_CONFIG,
+    STEP_RESULT_FAILED,
     STEP_RESULT_SKIPPED,
+    STEP_RESULT_SUCCESS,
     AllInOneTask,
 )
-from whimbox.task.task_template import STATE_TYPE_FAILED, STATE_TYPE_SUCCESS, STEP_NAME_FINISH
+from whimbox.task.task_template import STATE_TYPE_FAILED, STATE_TYPE_SUCCESS, STEP_NAME_FINISH, TaskResult
 
 
 class AllInOneTaskCloseTest(unittest.TestCase):
@@ -89,28 +91,25 @@ class AllInOneTaskBlessSparkleTest(unittest.TestCase):
     def _make_task(self):
         task = object.__new__(AllInOneTask)
         task.session_id = "test-session"
-        task.default_step_states = {
-            key: STEP_RESULT_SKIPPED for key, _, _ in DEFAULT_STEP_CONFIG
-        }
-        task.has_meteor_today = False
-        task.bless_sparkle_full = False
-        task.pre_custom_step_results = []
-        task.post_custom_step_results = []
+        task._reset_account_result_state()
         task.change_account_enabled = False
+        task.need_stop = Mock(return_value=False)
+        task.log_to_gui = Mock()
         task.update_task_result = Mock()
         return task
 
     @patch("whimbox.task.daily_task.all_in_one_task.daily_task.ZhaoxiTask")
     def test_zhaoxi_full_state_is_recorded(self, zhaoxi_task):
-        zhaoxi_task.return_value.task_run.return_value = SimpleNamespace(
-            status=STATE_TYPE_FAILED,
-            data={"bless_sparkle_full": True},
-        )
+        zhaoxi_task.return_value.task_run.side_effect = [
+            TaskResult(data={"bless_sparkle_full": True}), TaskResult(),
+        ]
         task = self._make_task()
+        task.energy_items = [DEFAULT_ITEMS[2]]
 
-        task.step3()
+        task.step_energy_allocation()
 
         self.assertTrue(task.bless_sparkle_full)
+        self.assertEqual(task.default_step_states["step_energy_allocation"], STEP_RESULT_SKIPPED)
 
     @patch("whimbox.task.daily_task.all_in_one_task.daily_task.WeeklyRealmTask")
     def test_weekly_realm_full_state_is_recorded(self, weekly_realm_task):
@@ -119,10 +118,43 @@ class AllInOneTaskBlessSparkleTest(unittest.TestCase):
             data={"bless_sparkle_full": True},
         )
         task = self._make_task()
+        task.energy_items = [DEFAULT_ITEMS[0]]
 
-        task.step2()
+        task.step_energy_allocation()
 
         self.assertTrue(task.bless_sparkle_full)
+        self.assertEqual(task.default_step_states["step_zhaoxi"], STEP_RESULT_SKIPPED)
+
+    @patch("whimbox.task.daily_task.all_in_one_task.daily_task.ZhaoxiTask")
+    @patch("whimbox.task.daily_task.all_in_one_task.daily_task.WeeklyRealmTask")
+    def test_weekly_failure_does_not_mark_completed_zhaoxi_failed(self, weekly, zhaoxi):
+        task = self._make_task()
+        task.energy_items = [DEFAULT_ITEMS[0], DEFAULT_ITEMS[2]]
+        weekly.return_value.task_run.return_value = TaskResult(status=STATE_TYPE_FAILED)
+        zhaoxi.return_value.task_run.side_effect = [TaskResult(status=STATE_TYPE_FAILED), TaskResult()]
+
+        task.step_energy_allocation()
+        task.step8()
+
+        summary = task.update_task_result.call_args.kwargs
+        self.assertIn("❌体力分配未完成：周本", summary["message"])
+        self.assertIn("✅朝夕心愿已完成", summary["message"])
+        self.assertEqual(summary["data"]["default_steps"]["step_zhaoxi"], STEP_RESULT_SUCCESS)
+
+    @patch("whimbox.task.daily_task.all_in_one_task.daily_task.ZhaoxiTask")
+    @patch("whimbox.task.daily_task.all_in_one_task.daily_task.WeeklyRealmTask")
+    def test_zhaoxi_failure_does_not_mark_completed_energy_failed(self, weekly, zhaoxi):
+        task = self._make_task()
+        task.energy_items = [DEFAULT_ITEMS[0], DEFAULT_ITEMS[2]]
+        weekly.return_value.task_run.return_value = TaskResult()
+        zhaoxi.return_value.task_run.side_effect = [TaskResult(), TaskResult(status=STATE_TYPE_FAILED)]
+
+        task.step_energy_allocation()
+        task.step8()
+
+        message = task.update_task_result.call_args.kwargs["message"]
+        self.assertIn("✅体力分配已完成", message)
+        self.assertIn("❌朝夕心愿未完成", message)
 
     def test_single_account_summary_contains_full_warning(self):
         task = self._make_task()
@@ -158,11 +190,19 @@ class AllInOneTaskBlessSparkleTest(unittest.TestCase):
         task.current_account = "测试账号"
         task.account_results = []
         task.bless_sparkle_full = True
+        task.default_step_states["step_energy_allocation"] = STEP_RESULT_FAILED
+        task.default_step_states["step_zhaoxi"] = STEP_RESULT_SUCCESS
+        task.energy_failed_items.append("周本")
 
         task._snapshot_current_account_result()
 
         self.assertTrue(task.account_results[0]["bless_sparkle_full"])
         self.assertFalse(task.bless_sparkle_full)
+        lines = task._format_account_summary_lines(task.account_results[0])
+        self.assertIn("❌体力分配未完成：周本", lines)
+        self.assertIn("✅朝夕心愿已完成", lines)
+        self.assertEqual(task.energy_failed_items, [])
+        self.assertEqual(task.default_step_states["step_zhaoxi"], STEP_RESULT_SKIPPED)
 
 
 if __name__ == "__main__":
