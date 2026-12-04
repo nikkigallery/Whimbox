@@ -1,7 +1,9 @@
 from typing import Any, Dict
+from contextlib import nullcontext
 import time
 
 from whimbox.common.handle_lib import HANDLE_OBJ
+from whimbox.common.task_resolution import prepare_game_resolution, resolution_session
 from whimbox.common.logger import logger
 from whimbox.common.notification import send_notification
 from whimbox.rpc_server import notify_event
@@ -49,6 +51,7 @@ def _check_game_ok(session_id: str = "default") -> Dict[str, Any]:
     # 将游戏窗口前置
     time.sleep(1) # 由于奇想盒前端会在任务开始时将自己最小化，而这里同时将游戏窗口前置，会导致windows窗口抢占，前置失败报错，所以加点延时
     HANDLE_OBJ.set_foreground()
+    prepare_game_resolution()
     
     shape_ok, width, height = HANDLE_OBJ.check_shape()
     if not shape_ok:
@@ -87,6 +90,14 @@ def _with_game_check(func):
 
 
 def _run_script_with_game(task_cls, session_id, input_data, context):
+    path_only = task_cls is AutoPathTask or (task_cls is CustomFlowTask and all(
+        item["type"] == "path" for item in input_data["items"] if item["enabled"]
+    ))
+    with resolution_session() if path_only else nullcontext():
+        return _launch_and_run_script(task_cls, session_id, input_data, context)
+
+
+def _launch_and_run_script(task_cls, session_id, input_data, context):
     stop_event = context.get("stop_event")
 
     def stopped():
@@ -135,17 +146,21 @@ def _with_windows_notify(func):
     return wrapper
 
 
-@_with_game_check
+def _with_automation_check(func):
+    return resolution_session()(_with_game_check(func))
+
+
+@_with_automation_check
 def run_jihua(session_id: str, input: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
     return TaskAdapter.run(JihuaTask, session_id, input, context)
 
 
-@_with_game_check
+@_with_automation_check
 def run_bless(session_id: str, input: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
     return TaskAdapter.run(BlessTask, session_id, input, context)
 
 
-@_with_game_check
+@_with_automation_check
 def run_monster(session_id: str, input: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
     level_name = input.get("level_name")
     if level_name and len(level_name) > 2:
@@ -153,12 +168,12 @@ def run_monster(session_id: str, input: Dict[str, Any], context: Dict[str, Any])
     return TaskAdapter.run(MonsterTask, session_id, input, context)
 
 
-@_with_game_check
+@_with_automation_check
 def run_dig(session_id: str, input: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
     return TaskAdapter.run(DigTaskV2, session_id, input, context)
 
 
-@_with_game_check
+@_with_automation_check
 def run_zhaoxi(session_id: str, input: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
     return TaskAdapter.run(ZhaoxiTask, session_id, input, context)
 
@@ -314,7 +329,7 @@ def run_open_path_folder(session_id: str, input: Dict[str, Any], context: Dict[s
     }
 
 
-@_with_game_check
+@_with_automation_check
 def run_daily_photo(session_id: str, input: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
     return TaskAdapter.run(DailyPhotoTask, session_id, input, context)
 
@@ -340,27 +355,27 @@ def run_goto_ui(session_id: str, input: Dict[str, Any], context: Dict[str, Any])
     return TaskAdapter.run(GotoUITask, session_id, input, context)
 
 
-@_with_game_check
+@_with_automation_check
 def run_monthly_pass(session_id: str, input: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
     return TaskAdapter.run(MonthlyPassTask, session_id, input, context)
 
 
-@_with_game_check
+@_with_automation_check
 def run_weekly_realm(session_id: str, input: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
     return TaskAdapter.run(WeeklyRealmTask, session_id, input, context)
 
 
-@_with_game_check
+@_with_automation_check
 def run_xinghai(session_id: str, input: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
     return TaskAdapter.run(XinghaiTask, session_id, input, context)
 
 
-@_with_game_check
+@_with_automation_check
 def run_mira_crown(session_id: str, input: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
     return TaskAdapter.run(MiraCrownTask, session_id, input, context)
 
 
-@_with_game_check
+@_with_automation_check
 def run_xinghai_run(session_id: str, input: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
     return TaskAdapter.run(XinghaiRunTask, session_id, input, context)
 

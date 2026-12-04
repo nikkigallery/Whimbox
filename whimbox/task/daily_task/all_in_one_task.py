@@ -8,6 +8,7 @@ from whimbox.task.mira_crown_task.mira_crown_task import MiraCrownTask
 from whimbox.task.shop_task.weekly_shop_task import WeeklyShopTask
 from whimbox.task.daily_task.cvar import *
 from whimbox.task.common_task.start_game_task import StartGameTask
+from whimbox.common.task_resolution import resolution_session
 from whimbox.task.common_task.close_game_task import CloseGameTask
 from whimbox.event_bus import emit_event
 from whimbox.task.common_task.change_account_task import ChangeAccountTask
@@ -57,6 +58,10 @@ PERSISTENT_ABILITY_OPTIONS = {
 
 
 class AllInOneTask(TaskTemplate):
+    @resolution_session()
+    def task_run(self):
+        return super().task_run()
+
     def __init__(self, session_id):
         super().__init__(session_id=session_id, name="all_in_one_task")
         self.is_already_in_game = False

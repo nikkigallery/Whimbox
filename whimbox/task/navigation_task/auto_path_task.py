@@ -15,6 +15,7 @@ from whimbox.action.clean_animal import CleanAnimalTask
 from whimbox.action.fairy_animal import FairyAnimalTask
 from whimbox.action.fishing import FishingTask, FISHING_TYPE_MIRALAND, FISHING_TYPE_HOME
 from whimbox.common.base_threading import BaseThreading
+from whimbox.common.task_resolution import prepare_game_resolution, resolution_session
 from whimbox.common.keybind import keybind
 from whimbox.common.cvars import (
     TaskResumedDuringRestartableOperation,
@@ -45,6 +46,11 @@ class AutoPathClickSkipMonitor(BaseThreading):
 
 
 class AutoPathTask(TaskTemplate):
+    def task_run(self):
+        with resolution_session():
+            prepare_game_resolution()
+            return super().task_run()
+
     def __init__(
         self,
         session_id,
