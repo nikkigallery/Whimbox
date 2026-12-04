@@ -1,8 +1,11 @@
 '''朝夕心愿一条龙'''
 
+from datetime import date
+
 from whimbox.task.task_template import *
 from whimbox.task import daily_task
 from whimbox.task.mira_crown_task.mira_crown_task import MiraCrownTask
+from whimbox.task.shop_task.weekly_shop_task import WeeklyShopTask
 from whimbox.task.daily_task.cvar import *
 from whimbox.task.common_task.start_game_task import StartGameTask
 from whimbox.task.common_task.close_game_task import CloseGameTask
@@ -26,6 +29,7 @@ from whimbox.action.snow import SnowTask
 
 
 DEFAULT_STEP_CONFIG = [
+    ("step_weekly_shop", "step_weekly_shop", "领取商城奖励"),
     ("step_dig", "step_dig", "美鸭梨挖掘"),
     ("step_home_task", "step_home_task", "家园日常"),
     ("step_energy_allocation", "step_energy_allocation", "体力分配与朝夕心愿"),
@@ -79,7 +83,7 @@ class AllInOneTask(TaskTemplate):
 
     def _load_default_step_enabled(self):
         return {
-            key: global_config.get_bool("OneDragonDefaultSteps", key, True)
+            key: global_config.get_bool("OneDragonDefaultSteps", key)
             for key, _, _ in DEFAULT_STEP_CONFIG
         }
 
@@ -151,6 +155,9 @@ class AllInOneTask(TaskTemplate):
         if any(step.get("enabled", True) for step in self.pre_custom_steps):
             step_order.append("step_pre_custom_steps")
 
+        if self.default_step_enabled.get("step_weekly_shop", False):
+            step_order.append("step_weekly_shop")
+
         if self.default_step_enabled.get("step_dig", True):
             step_order.append("step_dig")
 
@@ -160,14 +167,11 @@ class AllInOneTask(TaskTemplate):
         if self.default_step_enabled.get("step_home_task", True):
             step_order.append("step_home_task")
 
-        later_enabled_keys = [
-            key for key, _, _ in DEFAULT_STEP_CONFIG[2:]
-            if self.default_step_enabled.get(key, True)
-        ]
-        if later_enabled_keys:
-            # step_order.append("step_check_in_home")
-            for key in later_enabled_keys:
-                step_order.append(next(step_name for config_key, step_name, _ in DEFAULT_STEP_CONFIG if config_key == key))
+        step_order.extend(
+            step_name for key, step_name, _ in DEFAULT_STEP_CONFIG
+            if key not in ("step_weekly_shop", "step_dig", "step_home_task")
+            and self.default_step_enabled.get(key, True)
+        )
 
         if any(step.get("enabled", True) for step in self.post_custom_steps):
             step_order.append("step_post_custom_steps")
@@ -384,6 +388,15 @@ class AllInOneTask(TaskTemplate):
         if task_result.status != STATE_TYPE_SUCCESS:
             self.update_task_result(STATE_TYPE_FAILED, task_result.message)
             return STEP_NAME_FINISH
+
+    @register_step("")
+    def step_weekly_shop(self):
+        if date.today().weekday() != 0:
+            self.log_to_gui("商城奖励仅周一领取，跳过本步骤")
+            return
+        self.log_to_gui("领取商城奖励")
+        task_result = WeeklyShopTask(session_id=self.session_id).task_run()
+        self._set_default_step_result("step_weekly_shop", task_result)
 
     @register_step("美鸭梨挖掘")
     def step_dig(self):

@@ -155,6 +155,10 @@
         }
     },
     "OneDragonDefaultSteps": {
+        "step_weekly_shop": {
+            "value": "false",
+            "description": "领取商城奖励（仅周一）"
+        },
         "step_dig": {
             "value": "true",
             "description": "美鸭梨挖掘"

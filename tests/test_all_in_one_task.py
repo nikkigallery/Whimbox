@@ -1,8 +1,10 @@
 import unittest
+from datetime import date
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from whimbox.common.energy_allocation import DEFAULT_ITEMS
+from whimbox.task.daily_task import all_in_one_task as dragon
 from whimbox.task.daily_task.all_in_one_task import (
     STEP_RESULT_FAILED,
     STEP_RESULT_SKIPPED,
@@ -10,6 +12,59 @@ from whimbox.task.daily_task.all_in_one_task import (
     AllInOneTask,
 )
 from whimbox.task.task_template import STATE_TYPE_FAILED, STATE_TYPE_SUCCESS, STEP_NAME_FINISH, TaskResult
+
+
+class AllInOneTaskWeeklyShopTest(unittest.TestCase):
+    def setUp(self):
+        self.task = object.__new__(AllInOneTask)
+        self.task.session_id = "test-session"
+        self.task.change_account_enabled = False
+        self.task.pre_custom_steps = self.task.post_custom_steps = []
+        self.task.persistent_abilities = self.task.finish_actions = []
+        self.task.log_to_gui = Mock()
+        self.task._reset_account_result_state()
+
+    def test_flow_option_defaults_off_and_enables_shop_before_dig(self):
+        from whimbox.rpc_method_groups import _get_one_dragon_default_steps, _update_one_dragon_flow
+
+        with (patch.object(dragon.global_config, "config", {}),
+              patch.object(dragon.global_config, "save", return_value=True)):
+            steps = _get_one_dragon_default_steps()
+            self.assertEqual(steps[0], {
+                "key": "step_weekly_shop", "label": "领取商城奖励（仅周一）", "enabled": False,
+            })
+            self.assertEqual(steps[1]["key"], "step_dig")
+            self.task.default_step_enabled = self.task._load_default_step_enabled()
+            self.task._rebuild_step_order()
+            self.assertNotIn("step_weekly_shop", self.task.step_order)
+            self.assertIn("step_dig", self.task.step_order)
+
+            _update_one_dragon_flow(default_steps={"step_weekly_shop": True})
+            self.assertTrue(_get_one_dragon_default_steps()[0]["enabled"])
+            self.task.default_step_enabled = self.task._load_default_step_enabled()
+            self.task._rebuild_step_order()
+            dig_index = self.task.step_order.index("step_dig")
+            self.assertEqual(self.task.step_order[dig_index - 1], "step_weekly_shop")
+
+    def test_shop_runs_on_monday_and_records_result(self):
+        with (patch.object(dragon, "date") as clock,
+              patch.object(dragon, "WeeklyShopTask") as shop):
+            clock.today.return_value = date(2026, 12, 7)
+            shop.return_value.task_run.return_value = TaskResult()
+            self.task.step_weekly_shop()
+
+        shop.assert_called_once_with(session_id="test-session")
+        shop.return_value.task_run.assert_called_once_with()
+        self.assertEqual(self.task.default_step_states["step_weekly_shop"], STEP_RESULT_SUCCESS)
+
+    def test_shop_is_skipped_on_other_days(self):
+        for day in (6, 8):
+            with (self.subTest(day=day), patch.object(dragon, "date") as clock,
+                  patch.object(dragon, "WeeklyShopTask") as shop):
+                clock.today.return_value = date(2026, 12, day)
+                self.task.step_weekly_shop()
+            shop.assert_not_called()
+            self.assertEqual(self.task.default_step_states["step_weekly_shop"], STEP_RESULT_SKIPPED)
 
 
 class AllInOneTaskCloseTest(unittest.TestCase):
