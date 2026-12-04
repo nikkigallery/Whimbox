@@ -245,6 +245,10 @@
             "value": "k",
             "description": "活动大厅"
         },
+        "shop":{
+            "value": "h",
+            "description": "商城"
+        },
         "interaction":{
             "value": "f",
             "description": "交互"

@@ -17,9 +17,8 @@ IconDungeonFeature = ImgIcon(print_log=LOG_ALL, threshold=0.90, hsv_limit=([80,4
 ButtonDungeonQuitOK = Button(print_log=LOG_ALL, anchor=ANCHOR_CENTER)
 AreaUITime = Area(anchor=ANCHOR_TOP_LEFT)
 AreaEscEntrances = Area(anchor=ANCHOR_LEFT_CENTER)
-# 商城抽卡特征
+# 抽卡特征
 IconGachaFeature = ImgIcon(print_log=LOG_NONE, threshold=0.99, anchor=ANCHOR_TOP_RIGHT)
-IconShopFeature = ImgIcon(print_log=LOG_NONE, threshold=0.99, anchor=ANCHOR_TOP_LEFT)
 # 登录流程特征
 # IconPageLoginFeature = ImgIcon(print_log=LOG_ALL, threshold=0.90, hsv_limit=([0, 0, 220], [179, 50, 255]))
 AreaLoginOCR = Area(anchor=ANCHOR_BOTTOM_CENTER)
@@ -44,6 +43,10 @@ IconDailyRewardFeature2 = ImgIcon(print_log=LOG_WHEN_TRUE, threshold=0.99, ancho
 
 # loading界面
 IconUILoading = ImgIcon(print_log=LOG_NONE, threshold=0.995)
+
+# 商城相关
+AreaShopMeauList = Area(anchor=ANCHOR_LEFT_CENTER, expand=True)
+AreaShopItem = Area(anchor=ANCHOR_LEFT_CENTER, expand=True)
 
 # 大地图相关
 IconUIBigmap = ImgIcon(print_log=LOG_NONE, anchor=ANCHOR_BOTTOM_LEFT)

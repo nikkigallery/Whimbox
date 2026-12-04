@@ -21,7 +21,8 @@ class ImgIcon(AssetBase):
                  print_log = LOG_ALL if DEBUG_MODE else LOG_WHEN_TRUE,
                  anchor=ANCHOR_TOP_LEFT,
                  *,
-                 paddings: int | tuple[int, int, int, int] = 0):
+                 paddings: int | tuple[int, int, int, int] = 0,
+                 raw_image: np.ndarray | None = None):
         """创建一个img对象，用于图片识别等。
 
         Args:
@@ -35,6 +36,7 @@ class ImgIcon(AssetBase):
             anchor (str, optional): 相对位置锚点. Defaults to ANCHOR_TOP_LEFT.
             paddings: 截图区域的扩边像素。整数表示四边相同，四元组按（左、上、右、下）排列。
                 只扩大搜索区域，不改变匹配模板或预设中心点。
+            raw_image: 可直接提供内存中的 BGR 图片，替代从 path 读取。
         """
         if isinstance(paddings, int):
             paddings = (paddings,) * 4
@@ -47,7 +49,7 @@ class ImgIcon(AssetBase):
         else:
             super().__init__(name)
         
-        if path is None:
+        if path is None and raw_image is None:
             path = self.get_img_path()
 
         if threshold is None:
@@ -65,7 +67,7 @@ class ImgIcon(AssetBase):
         self.gray_limit = gray_limit
         self.print_log = print_log
 
-        self._raw_image = None
+        self._raw_image = raw_image
         self._image = None
         self._bbg_posi = None
         self._cap_posi = None
@@ -77,9 +79,11 @@ class ImgIcon(AssetBase):
         if self._loaded:
             return
 
-        raw_image = cv2.imread(self.origin_path)
+        raw_image = self._raw_image
         if raw_image is None:
-            raise FileNotFoundError(f"image not found or unreadable: {self.origin_path}")
+            raw_image = cv2.imread(self.origin_path)
+            if raw_image is None:
+                raise FileNotFoundError(f"image not found or unreadable: {self.origin_path}")
 
         is_bbg = self._init_is_bbg
         if is_bbg is None:
@@ -89,6 +93,9 @@ class ImgIcon(AssetBase):
             bbg_posi = asset_get_bbox(raw_image, anchor=self._init_anchor)
         else:
             bbg_posi = self._init_bbg_posi
+
+        if is_bbg and bbg_posi is None:
+            raise ValueError(f"特征图片没有可匹配的非黑区域：{self.name}")
 
         if self._init_cap_posi == 'bbg':
             cap_posi = bbg_posi

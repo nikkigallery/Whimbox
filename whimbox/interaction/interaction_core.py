@@ -14,7 +14,7 @@ from whimbox.common.path_lib import ROOT_PATH
 from whimbox.common.logger import logger, get_logger_format_date
 from whimbox.common.utils.img_utils import crop, process_with_hsv_limit, similar_img, add_padding
 from whimbox.config.config import global_config
-from whimbox.ui.ui_assets import IconShopFeature, IconGachaFeature
+from whimbox.ui.ui_assets import IconGachaFeature
 from whimbox.common.utils.asset_utils import AnchorPosi
 
 ocr_type = global_config.get('General', 'ocr')
@@ -295,7 +295,7 @@ class InteractionBGD:
     def _can_interact(self, func_name: str):
         # 判断是否在商城和抽卡界面，在的话禁止操作
         if func_name in ["left_click", "left_down", "left_double_click", "move_and_click"]:
-            if self.get_img_existence(IconShopFeature) or self.get_img_existence(IconGachaFeature):
+            if self.get_img_existence(IconGachaFeature):
                 return False
         return True
 

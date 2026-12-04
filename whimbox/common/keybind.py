@@ -21,6 +21,7 @@ class Keybind:
         self.KEYBIND_MONTHLY_PASS = "j"
         self.KEYBIND_ITEM = "z"
         self.KEYBIND_EVENT = "k"
+        self.KEYBIND_SHOP = "h"
         self.KEYBIND_INTERACTION = "f"
         self.KEYBIND_BELL = "x"
         self.KEYBIND_ABILITY_DERIVATION_WORLD_1 = "g"
@@ -51,6 +52,7 @@ class Keybind:
         self.KEYBIND_MONTHLY_PASS = global_config.get('Keybinds', 'monthly_pass')
         self.KEYBIND_ITEM = global_config.get('Keybinds', 'item')
         self.KEYBIND_EVENT = global_config.get('Keybinds', 'event')
+        self.KEYBIND_SHOP = global_config.get('Keybinds', 'shop')
         self.KEYBIND_INTERACTION = global_config.get('Keybinds', 'interaction')
         self.KEYBIND_BELL = global_config.get('Keybinds', 'bell')
         self.KEYBIND_ABILITY_DERIVATION_WORLD_1 = global_config.get('Keybinds', 'ability_derivation_world_1')
