@@ -26,10 +26,6 @@
             "value": "",
             "description": "叠纸启动器路径(launcher.exe的完整路径)"
         },
-        "high_performance_pc": {
-            "value": "false",
-            "description": "启用高性能模式(加快识别速度，可能电脑会变卡)"
-        },
         "enable_windows_notification": {
             "value": "false",
             "description": "一条龙完成后发送Windows通知"
