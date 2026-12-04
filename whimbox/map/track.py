@@ -158,7 +158,7 @@ class Track:
         lower = [0, 80, 200]
         upper = [30, 110, 255]
         px_count = count_px_with_hsv_limit(img, lower, upper)
-        # print(f"px_count: {px_count}")
+        print(f"px_count: {px_count}")
         if px_count > 200:
             return True
         return False
@@ -170,7 +170,7 @@ material_track = Track()
 
 if __name__ == "__main__":
     # CV_DEBUG_MODE = True
-    material_track.change_tracking_material("美甲金龟")
+    # material_track.change_tracking_material("美甲金龟")
     # while True:
     #     print(material_track.get_material_track_degree())
     #     time.sleep(0.2)
@@ -180,3 +180,7 @@ if __name__ == "__main__":
     #         input("no material near")
     #     # material_track.is_ability_active()
     #     time.sleep(0.2)
+    
+    while True:
+        print(material_track.is_ability_active())
+        time.sleep(1)

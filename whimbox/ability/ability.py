@@ -45,31 +45,48 @@ class AbilityManager:
         self.is_snow = False
 
     def get_current_ability(self):
-        cap = itt.capture(anchor_posi=AreaAbilityButton.position)
         lower_white = [0, 0, 230]
         upper_white = [180, 60, 255]
-        img = process_with_hsv_limit(cap, lower_white, upper_white)
+        cap = itt.capture()
+        # 检查主技能按钮
+        cap_copy = crop(cap, AreaAbilityButton.position)
+        img = process_with_hsv_limit(cap_copy, lower_white, upper_white)
         for icon in ability_hsv_icons:
             resize_icon = cv2.resize(icon.image, None, fx=0.73, fy=0.73, interpolation=cv2.INTER_LINEAR)
             rate = similar_img(img, resize_icon[:, :, 0], ret_mode=IMG_RATE)
             if rate > 0.8:
                 return icon_name_to_ability_name.get(icon.name, None)
+        # 检查子技能按钮，鉴石的技能图标显示在子技能按钮上
+        cap_copy = crop(cap, AreaSubAbilityButton.position)
+        img = process_with_hsv_limit(cap_copy, lower_white, upper_white)
+        resize_icon = cv2.resize(IconAbilityStone.image, None, fx=0.50, fy=0.50, interpolation=cv2.INTER_LINEAR)
+        rate = similar_img(img, resize_icon[:, :, 0], ret_mode=IMG_RATE)
+        if rate > 0.8:
+            return ABILITY_NAME_STONE
         return None
 
     def check_current_ability(self, ability_icon:ImgIcon, cap=None):
-        if cap is not None:
-            cap = crop(cap, AreaAbilityButton.position)
-        else:
-            cap = itt.capture(anchor_posi=AreaAbilityButton.position)
         lower_white = [0, 0, 230]
         upper_white = [180, 60, 255]
-        img = process_with_hsv_limit(cap, lower_white, upper_white)
-        resize_icon = cv2.resize(ability_icon.image, None, fx=0.73, fy=0.73, interpolation=cv2.INTER_LINEAR)
-        rate = similar_img(img, resize_icon[:, :, 0], ret_mode=IMG_RATE)
-        if rate > 0.8:
-            return True
+        if cap is None:
+            cap = itt.capture()
+        if ability_icon == IconAbilityStone:
+            # 检查子技能按钮，鉴石的技能图标显示在子技能按钮上
+            cap = crop(cap, AreaSubAbilityButton.position)
+            img = process_with_hsv_limit(cap, lower_white, upper_white)
+            resize_icon = cv2.resize(IconAbilityStone.image, None, fx=0.50, fy=0.50, interpolation=cv2.INTER_LINEAR)
+            rate = similar_img(img, resize_icon[:, :, 0], ret_mode=IMG_RATE)
+            if rate > 0.8:
+                return True
         else:
-            return False
+            # 检查主技能按钮
+            cap = crop(cap, AreaAbilityButton.position)
+            img = process_with_hsv_limit(cap, lower_white, upper_white)
+            resize_icon = cv2.resize(ability_icon.image, None, fx=0.73, fy=0.73, interpolation=cv2.INTER_LINEAR)
+            rate = similar_img(img, resize_icon[:, :, 0], ret_mode=IMG_RATE)
+            if rate > 0.8:
+                return True
+        return False
 
     def _get_ability_hsv_icon(self, center, cap):
         area = area_offset((-ability_icon_radius, -ability_icon_radius, ability_icon_radius, ability_icon_radius), offset=center)
@@ -283,11 +300,15 @@ if __name__ == "__main__":
     # CV_DEBUG_MODE = True
     # ability_manager.init_need_ability([ABILITY_NAME_FISH, ABILITY_NAME_STAR_COLLECT, ABILITY_NAME_SHAPESHIFTING, ABILITY_NAME_INSECT])
     # ability_manager.change_ability(ABILITY_NAME_SHAPESHIFTING)
-    # print(ability_manager.get_current_ability())
-    # print(ability_manager.check_current_ability(IconAbilityMachineInfuse))
+
+    while True:
+        # print(ability_manager.get_current_ability())
+        print(ability_manager.check_current_ability(IconAbilityStone))
+        time.sleep(1)
+    
     # ability_manager._check_jump_ability()
     # ability_manager._check_ability_keymap()
     # print(ability_manager.ability_keymap)
-    while True:
-        print(ability_manager.check_subability_active())
-        time.sleep(1)
+    # while True:
+    #     print(ability_manager.check_subability_active())
+    #     time.sleep(1)

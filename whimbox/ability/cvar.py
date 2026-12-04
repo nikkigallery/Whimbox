@@ -33,7 +33,8 @@ ability_hsv_icons = [
     IconAbilityMachine,
     IconAbilityMachineExtract,
     IconAbilityMachineInfuse,
-    IconAbilitySnow
+    IconAbilitySnow,
+    IconAbilityStone,
 ]
 jump_ability_hsv_icons = [IconAbilityFloat, IconAbilityWing]
 
@@ -50,6 +51,7 @@ ABILITY_NAME_STAR_COLLECT = '采星'
 ABILITY_NAME_RHYTHMS = '万物交响'
 ABILITY_NAME_MACHINE = '械控'
 ABILITY_NAME_SNOW = '幸福雪未融'
+ABILITY_NAME_STONE = "鉴石"
 
 ABILITY_NAME_FLOAT = '漂浮'
 ABILITY_NAME_WING = '悬羽'
@@ -72,4 +74,5 @@ icon_name_to_ability_name = {
     'IconAbilityMachineExtract': ABILITY_NAME_MACHINE,
     'IconAbilityMachineInfuse': ABILITY_NAME_MACHINE,
     'IconAbilitySnow': ABILITY_NAME_SNOW,
+    'IconAbilityStone': ABILITY_NAME_STONE,
 }

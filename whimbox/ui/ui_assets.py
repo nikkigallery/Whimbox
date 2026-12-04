@@ -206,6 +206,7 @@ IconAbilityMachine = ImgIcon() # 械控
 IconAbilityMachineInfuse = ImgIcon() # 械控注入
 IconAbilityMachineExtract = ImgIcon() # 械控抽取
 IconAbilitySnow = ImgIcon() # 幸福雪未融
+IconAbilityStone = ImgIcon() # 鉴石
 IconAbilitySnowSub = ImgIcon(threshold=0.85, hsv_limit=([0, 0, 210], [30, 70, 255]), anchor=ANCHOR_BOTTOM_RIGHT)
 IconAbilitySnowQuit = ImgIcon(threshold=0.85, hsv_limit=([0, 0, 210], [30, 70, 255]), anchor=ANCHOR_BOTTOM_RIGHT)
 AreaAbilityChange = Area(anchor=ANCHOR_RIGHT_CENTER)
