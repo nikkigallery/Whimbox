@@ -97,14 +97,14 @@ class CustomFlowTaskTests(unittest.TestCase):
 
         self.assertEqual(
             [{"id": "1", "enabled": True, "type": "path", "script_name": "路线A"}],
-            CustomFlowTask._load_items(),
+            CustomFlowTask.load_items(),
         )
 
     @patch("whimbox.task.custom_flow_task.get_custom_flow_items")
     def test_load_items_uses_requested_flow(self, get_custom_flow_items):
         get_custom_flow_items.return_value = []
 
-        CustomFlowTask._load_items("flow-2")
+        CustomFlowTask.load_items("flow-2")
 
         get_custom_flow_items.assert_called_once_with("flow-2")
 

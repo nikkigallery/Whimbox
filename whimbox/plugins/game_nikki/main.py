@@ -6,9 +6,10 @@ from whimbox.common.logger import logger
 from whimbox.common.notification import send_notification
 from whimbox.rpc_server import notify_event
 from whimbox.common.scripts_manager import scripts_manager
+from whimbox.task.common_task.enter_game_task import EnterGameTask
 from whimbox.task.common_task.start_game_task import StartGameTask
 from whimbox.task.common_task.goto_ui_task import GotoUITask
-from whimbox.task.custom_flow_task import CustomFlowTask
+from whimbox.task.custom_flow_task import CustomFlowTask, NO_ENABLED_STEPS_MESSAGE
 from whimbox.task.daily_task import (
     JihuaTask,
     BlessTask,
@@ -27,7 +28,7 @@ from whimbox.task.mira_crown_task.mira_crown_task import MiraCrownTask
 from whimbox.task.navigation_task.auto_path_task import AutoPathTask
 from whimbox.task.navigation_task.record_path_task import RecordPathTask
 from whimbox.task.photo_task.daily_photo_task import DailyPhotoTask
-from whimbox.task.task_template import STATE_TYPE_ERROR, STATE_TYPE_SUCCESS, TaskResult
+from whimbox.task.task_template import STATE_TYPE_ERROR, STATE_TYPE_FAILED, STATE_TYPE_STOP, STATE_TYPE_SUCCESS, TaskResult
 from whimbox.task_adapter import TaskAdapter
 
 
@@ -35,11 +36,16 @@ def _error(message: str) -> Dict[str, Any]:
     return TaskResult(STATE_TYPE_ERROR, message).to_dict()
 
 
-def _check_game_ok(session_id: str = "default") -> Dict[str, Any]:
+def _game_window_available() -> bool:
     if not HANDLE_OBJ.is_alive():
         HANDLE_OBJ.refresh_handle()
-        if not HANDLE_OBJ.is_alive():
-            return _error("游戏未启动，请先启动游戏")
+        return HANDLE_OBJ.is_alive()
+    return True
+
+
+def _check_game_ok(session_id: str = "default") -> Dict[str, Any]:
+    if not _game_window_available():
+        return _error("游戏未启动，请先启动游戏")
     # 将游戏窗口前置
     time.sleep(1) # 由于奇想盒前端会在任务开始时将自己最小化，而这里同时将游戏窗口前置，会导致windows窗口抢占，前置失败报错，所以加点延时
     HANDLE_OBJ.set_foreground()
@@ -78,6 +84,40 @@ def _with_game_check(func):
         return func(session_id, input, context)
 
     return wrapper
+
+
+def _run_script_with_game(task_cls, session_id, input_data, context):
+    stop_event = context.get("stop_event")
+
+    def stopped():
+        return stop_event is not None and stop_event.is_set()
+
+    def stop_result():
+        return TaskResult(STATE_TYPE_STOP, "任务已停止").to_dict()
+
+    if stopped():
+        return stop_result()
+    if not _game_window_available():
+        result = TaskAdapter.run(StartGameTask, session_id, {}, context)
+        if result.get("status") != STATE_TYPE_SUCCESS:
+            return result
+        if stopped():
+            return stop_result()
+        # 与一条龙一样，启动任务若已检测到游戏内页面，就不用重复点登录页。
+        if result.get("message") != "已成功进入游戏":
+            result = TaskAdapter.run(EnterGameTask, session_id, {}, context)
+            if result.get("status") != STATE_TYPE_SUCCESS:
+                return result
+        if stopped():
+            return stop_result()
+
+    result = _check_game_ok(session_id=session_id)
+    if stopped():
+        return stop_result()
+    if result:
+        return result
+    return TaskAdapter.run(task_cls, session_id, input_data, context)
+
 
 def _with_windows_notify(func):
     def wrapper(session_id: str, input: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
@@ -220,7 +260,6 @@ def run_search_path(session_id: str, input: Dict[str, Any], context: Dict[str, A
     }
 
 
-@_with_game_check
 def run_load_path(session_id: str, input: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
     path_name = input.get("path_name")
     if not path_name:
@@ -228,7 +267,7 @@ def run_load_path(session_id: str, input: Dict[str, Any], context: Dict[str, Any
     path_record = scripts_manager.query_path(path_name=path_name, return_one=True)
     if path_record is None:
         return _error(f"路线\"{path_name}\"不存在")
-    return TaskAdapter.run(
+    return _run_script_with_game(
         AutoPathTask,
         session_id,
         {"path_record": path_record},
@@ -246,7 +285,6 @@ def run_record_macro(session_id: str, input: Dict[str, Any], context: Dict[str, 
     return TaskAdapter.run(RecordMacroTask, session_id, {}, context)
 
 
-@_with_game_check
 def run_run_macro(session_id: str, input: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
     macro_name = input.get("macro_name")
     if not macro_name:
@@ -254,7 +292,7 @@ def run_run_macro(session_id: str, input: Dict[str, Any], context: Dict[str, Any
     macro_record = scripts_manager.query_macro(macro_name, is_play_music=False, return_one=True)
     if macro_record is None:
         return _error(f"宏\"{macro_name}\"不存在")
-    return TaskAdapter.run(RunMacroTask, session_id, {"macro_filename": macro_record.info.name}, context)
+    return _run_script_with_game(RunMacroTask, session_id, {"macro_filename": macro_record.info.name}, context)
 
 
 @_with_game_check
@@ -286,9 +324,11 @@ def run_all_in_one(session_id: str, input: Dict[str, Any], context: Dict[str, An
     return TaskAdapter.run(AllInOneTask, session_id, input, context)
 
 
-@_with_game_check
 def run_custom_flow(session_id: str, input: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
-    return TaskAdapter.run(CustomFlowTask, session_id, input, context)
+    items = CustomFlowTask.load_items(input.get("flow_id"))
+    if not any(item["enabled"] for item in items):
+        return TaskResult(STATE_TYPE_FAILED, NO_ENABLED_STEPS_MESSAGE).to_dict()
+    return _run_script_with_game(CustomFlowTask, session_id, {"items": items}, context)
 
 
 def run_start_game(session_id: str, input: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:

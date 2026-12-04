@@ -13,13 +13,16 @@ from whimbox.task.task_template import (
 )
 
 
+NO_ENABLED_STEPS_MESSAGE = "请至少启用一个有效的自定义流程步骤"
+
+
 class CustomFlowTask(TaskTemplate):
-    def __init__(self, session_id, flow_id=None):
+    def __init__(self, session_id, flow_id=None, *, items=None):
         super().__init__(session_id=session_id, name="custom_flow_task")
-        self.items = self._load_items(flow_id)
+        self.items = self.load_items(flow_id) if items is None else items
 
     @staticmethod
-    def _load_items(flow_id=None):
+    def load_items(flow_id=None):
         items = []
         for raw_item in get_custom_flow_items(flow_id):
             if not isinstance(raw_item, dict):
@@ -81,7 +84,7 @@ class CustomFlowTask(TaskTemplate):
         if not enabled_items:
             self.update_task_result(
                 status=STATE_TYPE_FAILED,
-                message="请至少启用一个有效的自定义流程步骤",
+                message=NO_ENABLED_STEPS_MESSAGE,
             )
             return STEP_NAME_FINISH
 
