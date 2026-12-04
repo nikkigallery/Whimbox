@@ -196,21 +196,26 @@ class ZhaoxiTask(TaskTemplate):
             return 0  # 先计入预计由体力分配完成的分数。
         return 2 if realm is not None else 1  # 普通心愿优先，缺少的幻境最后才补。
 
-    def _make_fallback_realm_task(self, realm):
+    def _run_fallback_realm(self, realm):
         if realm == "material":
             self.log_to_gui("补做朝夕心愿：素材激化幻境，兑换闪亮泡泡 1次")
             return daily_task.JihuaTask(
                 session_id=self.session_id, target_material="闪亮泡泡",
                 cost_material=DEFAULT_MATERIAL_COST, count=1,
-            )
+            ).task_run()
 
-        options = energy_options()[realm]
-        if not options:
-            return None
-        target = options[-1]
-        self.log_to_gui(f"补做朝夕心愿：{target} 1次")
         task_class = daily_task.BlessTask if realm == "bless" else daily_task.MonsterTask
-        return task_class(session_id=self.session_id, level_name=target, count=1)
+        result = None
+        for target in reversed(energy_options()[realm]):
+            if self.need_stop():
+                return TaskResult(status=STATE_TYPE_STOP)
+            self.log_to_gui(f"补做朝夕心愿：{target} 1次")
+            result = task_class(session_id=self.session_id, level_name=target, count=1).task_run()
+            if result.status in (STATE_TYPE_SUCCESS, STATE_TYPE_STOP):
+                break
+            if realm == "bless" and isinstance(result.data, dict) and result.data.get("bless_sparkle_full"):
+                break  # 闪光已满，换试炼也无法领取。
+        return result
 
     @register_step("开始做朝夕心愿任务")
     def step3(self):
@@ -252,20 +257,19 @@ class ZhaoxiTask(TaskTemplate):
                     self.log_to_gui(f"体力分配已安排「{task_name}」，先计入预计分数")
                     self.current_score += wish["score"]
                     continue
-                task_obj = self._make_fallback_realm_task(realm)
-                if task_obj is None:
+                result = self._run_fallback_realm(realm)
+                if result is None:
                     self.log_to_gui(f"「{task_name}」没有可选试炼，跳过补做", is_error=True)
                     continue
             elif task_name in task_factories:
                 if (not self.energy_allocation_mode and task_name == DAILY_TASK_COST_ENERGY
                         and global_config.get("OneDragon", "energy_cost") == "不消耗剩余体力"):
                     continue
-                task_obj = task_factories[task_name]()
+                result = task_factories[task_name]().task_run()
             else:
                 self.log_to_gui(f"暂不支持任务\"{task_name}\"，继续其他任务", is_error=True)
                 continue
 
-            result = task_obj.task_run()
             if task_name == DAILY_TASK_GET_BLESS:
                 self._record_bless_result(result)
             if result.status == STATE_TYPE_STOP:

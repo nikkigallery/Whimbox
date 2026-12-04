@@ -3,7 +3,7 @@ from unittest.mock import Mock, call, patch
 
 from whimbox.task.daily_task import zhaoxi_task as zhaoxi
 from whimbox.task.daily_task.zhaoxi_task import ZhaoxiTask
-from whimbox.task.task_template import STATE_TYPE_FAILED, TaskResult, TaskTemplate
+from whimbox.task.task_template import STATE_TYPE_ERROR, STATE_TYPE_FAILED, STATE_TYPE_STOP, TaskResult, TaskTemplate
 
 
 class ZhaoxiBlessSparkleTest(unittest.TestCase):
@@ -105,6 +105,50 @@ class ZhaoxiEnergyAllocationTest(unittest.TestCase):
             self.assertEqual(task.step5(), "step6")
         reward.assert_not_called()
         self.assertEqual(task.update_task_result.call_args.kwargs["status"], STATE_TYPE_FAILED)
+
+    def test_unplanned_realm_tries_older_trials_until_success(self):
+        for realm, wish, class_name in (
+            ("bless", zhaoxi.DAILY_TASK_GET_BLESS, "BlessTask"),
+            ("monster", zhaoxi.DAILY_TASK_MONSTER, "MonsterTask"),
+        ):
+            with (self.subTest(realm=realm),
+                  patch.object(zhaoxi, "energy_options", return_value={realm: ["最早", "可用", "次新", "最新"]}),
+                  patch.object(zhaoxi.daily_task, class_name) as trial):
+                task = self.make_task(300, [wish])
+                trial.return_value.task_run.side_effect = [
+                    TaskResult(status=STATE_TYPE_FAILED), TaskResult(status=STATE_TYPE_ERROR), TaskResult(),
+                ]
+                task.step3()
+                self.assertEqual(trial.call_args_list, [
+                    call(session_id="test", level_name=target, count=1) for target in ("最新", "次新", "可用")
+                ])
+                self.assertEqual(task.current_score, 500)
+                self.assertEqual(task.done_task_names, [wish])
+
+    def test_unplanned_realm_exhausts_candidates_without_awarding_score(self):
+        task = self.make_task(300, [zhaoxi.DAILY_TASK_MONSTER])
+        with (patch.object(zhaoxi, "energy_options", return_value={"monster": ["旧", "新"]}),
+              patch.object(zhaoxi.daily_task, "MonsterTask") as trial):
+            trial.return_value.task_run.return_value = TaskResult(status=STATE_TYPE_FAILED)
+            task.step3()
+        self.assertEqual(trial.call_count, 2)
+        self.assertEqual(task.current_score, 300)
+        self.assertEqual(task.done_task_names, [])
+
+    def test_bless_retry_stops_on_stop_or_full(self):
+        for result, full in (
+            (TaskResult(status=STATE_TYPE_STOP), False),
+            (TaskResult(status=STATE_TYPE_FAILED, data={"bless_sparkle_full": True}), True),
+        ):
+            with (self.subTest(status=result.status),
+                  patch.object(zhaoxi, "energy_options", return_value={"bless": ["旧", "新"]}),
+                  patch.object(zhaoxi.daily_task, "BlessTask") as trial):
+                task = self.make_task(300, [zhaoxi.DAILY_TASK_GET_BLESS])
+                trial.return_value.task_run.return_value = result
+                task.step3()
+                trial.assert_called_once_with(session_id="test", level_name="新", count=1)
+                self.assertEqual(task.bless_sparkle_full, full)
+                self.assertEqual(task.current_score, 300)
 
 
 if __name__ == "__main__":
