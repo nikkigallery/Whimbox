@@ -84,6 +84,10 @@ class Capture:
             normalized_img = self._normalize_shape(self._get_capture())
             if normalized_img is not None:
                 self.capture_cache = normalized_img
+            else:
+                # Do not keep clicking against the last good frame after a window disappears.
+                self.capture_cache = np.zeros_like(self.capture_cache)
+                self.resolution = None
 
 
 class PrintWindowCapture(Capture):

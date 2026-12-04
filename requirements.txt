@@ -152,6 +152,11 @@ websockets==15.0.1
 Werkzeug==3.1.1
 win10toast==0.9
 win32_setctime==1.2.0
+winrt-Windows.Graphics.Capture.Interop==4.0.0; sys_platform == "win32"
+winrt-Windows.Graphics.DirectX.Direct3D11.Interop==4.1.0; sys_platform == "win32"
+winrt-Windows.Graphics.Imaging==4!10.0.28000.2957; sys_platform == "win32"
+winrt-Windows.Graphics==4!10.0.28000.2957.1; sys_platform == "win32"
+winrt-Windows.Graphics.DirectX==4!10.0.28000.2957.1; sys_platform == "win32"
 xxhash==3.6.0
 yarl==1.20.1
 zstandard==0.25.0
