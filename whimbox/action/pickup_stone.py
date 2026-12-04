@@ -1,4 +1,4 @@
-from whimbox.task.task_template import TaskTemplate, register_step
+from whimbox.task.task_template import STATE_TYPE_FAILED, STEP_NAME_FINISH, TaskTemplate, register_step
 from whimbox.interaction.interaction_core import itt
 from whimbox.ui.ui_assets import *
 from whimbox.common.utils.utils import is_chinese

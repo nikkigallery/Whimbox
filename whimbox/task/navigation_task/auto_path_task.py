@@ -249,6 +249,7 @@ class AutoPathTask(TaskTemplate):
 
     def get_need_ability_list(self):
         action_to_ability_map = {
+            ACTION_PICKUP_STONE: ABILITY_NAME_STONE,
             ACTION_FLOURISH: ABILITY_NAME_FLOURISH,
             ACTION_CATCH_INSECT: ABILITY_NAME_INSECT,
             ACTION_FLORAL_INSECT: ABILITY_NAME_INSECT,
@@ -491,6 +492,14 @@ class AutoPathTask(TaskTemplate):
                         self.merge_material_count_dict(task_result.data)
                     else:
                         self.log_to_gui("测试跑图路线中，不进行采集")
+                        time.sleep(2)
+                elif self.target_point.action == ACTION_PICKUP_STONE:
+                    if not self.path_info.test_mode:
+                        from whimbox.action.pickup_stone import PickupStoneTask
+                        task_result = PickupStoneTask(session_id=self.session_id).task_run()
+                        self.merge_material_count_dict(task_result.data)
+                    else:
+                        self.log_to_gui("测试跑图路线中，不进行鉴石采集")
                         time.sleep(2)
                 elif self.target_point.action == ACTION_FLOURISH:
                     if not self.path_info.test_mode:
