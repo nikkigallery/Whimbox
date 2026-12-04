@@ -44,7 +44,7 @@ class WeeklyShopTask(TaskTemplate):
                 return STEP_NAME_FINISH
             self.log_to_gui("未找到商城分类「收藏家之函」，继续领取甄选礼包")
             return
-        if not scroll_find_click(AreaShopItem, "领取"):
+        if not scroll_find_click(AreaShopItem, "领取", need_scroll=False):
             if not self.need_stop():
                 self.log_to_gui("收藏家之函暂无可领取物品")
             return
@@ -62,7 +62,7 @@ class WeeklyShopTask(TaskTemplate):
 
         claimed = 0
         # 每次先找当前可见的礼包；找不到时，滚动搜索直到商品列表不再变化。
-        while not self.need_stop() and scroll_find_click(AreaShopItem, "免费"):
+        while not self.need_stop() and scroll_find_click(AreaShopItem, "免费", hsv_limit=[(0,0,245),(180,20,255)], scroll_distance=50):
             if not self._confirm_free_gift():
                 return self._fail("未找到免费礼包弹窗中的「确认」按钮")
             if not skip_get_award():
@@ -77,4 +77,5 @@ class WeeklyShopTask(TaskTemplate):
 
 
 if __name__ == "__main__":
-    print(WeeklyShopTask(session_id="debug").task_run())
+    task = WeeklyShopTask(session_id="debug")
+    task.step2()

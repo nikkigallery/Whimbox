@@ -53,13 +53,20 @@ class AnchorPosi():
     
     def click(self, target_box=None, offset=(0, 0)):
         from whimbox.interaction.interaction_core import itt
+        anchor = self.anchor
         if target_box is None:
             center = self.get_center()
         else:
-            center = area_center(target_box)
-            center = self.trans_inner_point_posi(center)
+            center = self.trans_inner_point_posi(area_center(target_box))
+            if self.expand and anchor in (
+                ANCHOR_CENTER, ANCHOR_LEFT_CENTER, ANCHOR_RIGHT_CENTER,
+                ANCHOR_BOTTOM_LEFT, ANCHOR_BOTTOM_CENTER, ANCHOR_BOTTOM_RIGHT,
+            ):
+                # 截图统一为 1920 宽；居中或底部锚定区域扩展后，裁剪起点回到原始坐标。
+                # 识别框已经相对这个起点，点击时不能再补一次纵向锚点偏移。
+                anchor = ANCHOR_TOP_LEFT
         center = (center[0] + offset[0], center[1] + offset[1])
-        itt.move_and_click(center, anchor=self.anchor)
+        itt.move_and_click(center, anchor=anchor)
 
 
 def asset_get_bbox(image, anchor=ANCHOR_TOP_LEFT, expand=False, black_offset=15) -> AnchorPosi:

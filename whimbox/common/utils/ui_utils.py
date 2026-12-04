@@ -270,7 +270,7 @@ def _scroll_area(position, distance, scroll_pos, stop_flag):
 def _scroll_area_to_top(position, stop_flag):
     scroll_pos = (position.x2, position.y2)
     while True:
-        cap, changed, scroll_pos = _scroll_area(position, 15, scroll_pos, stop_flag)
+        cap, changed, scroll_pos = _scroll_area(position, 50, scroll_pos, stop_flag)
         if not changed:
             return cap, scroll_pos
 
