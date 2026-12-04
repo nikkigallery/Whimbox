@@ -87,8 +87,7 @@ def save_png(path: Path, image: np.ndarray) -> None:
     path.write_bytes(encoded.tobytes())
 
 
-def match_saved_feature(path: Path, screenshot: np.ndarray, mode: str,
-                        settings: dict[str, int]) -> float:
+def _match_feature(screenshot: np.ndarray, mode: str, settings: dict[str, int], **source) -> float:
     """使用与 itt.get_img_existence 相同的 ImgIcon、裁剪及相似度逻辑。"""
     from whimbox.common.cvars import IMG_RATE
     from whimbox.common.utils.img_utils import crop, similar_img, process_with_hsv_limit
@@ -102,7 +101,7 @@ def match_saved_feature(path: Path, screenshot: np.ndarray, mode: str,
         )
     elif mode == "gray":
         options["gray_limit"] = (settings["Gray lower"], settings["Gray upper"])
-    icon = ImgIcon(path=str(path), name=path.stem, is_bbg=True, **options)
+    icon = ImgIcon(is_bbg=True, **source, **options)
     search = crop(screenshot, icon.cap_posi)
     if mode == "hsv":
         search = process_with_hsv_limit(search, *options["hsv_limit"])
@@ -114,16 +113,140 @@ def match_saved_feature(path: Path, screenshot: np.ndarray, mode: str,
     return float(similar_img(search, icon.image, ret_mode=IMG_RATE))
 
 
+def match_saved_feature(path: Path, screenshot: np.ndarray, mode: str,
+                        settings: dict[str, int]) -> float:
+    return _match_feature(screenshot, mode, settings, path=str(path), name=path.stem)
+
+
+def capture_game() -> np.ndarray:
+    from whimbox.interaction.interaction_core import itt
+
+    return normalize_capture(itt.capture())
+
+
+def match_live_feature(image: np.ndarray, roi: tuple[int, int, int, int] | None,
+                       mode: str, settings: dict[str, int]) -> float:
+    feature, _ = build_feature(image, roi, mode, settings)
+    return _match_feature(capture_game(), mode, settings, raw_image=feature, name="当前特征")
+
+
+class _RoiViewport:
+    def __init__(self, image: np.ndarray):
+        self.image = image
+        self.height, self.width = image.shape[:2]
+        fit = min(1.0, 1280 / self.width, 720 / self.height)
+        self.preview_width = max(1, round(self.width * fit))
+        self.preview_height = max(1, round(self.height * fit))
+        self.preview_size = (self.preview_width, self.preview_height)
+        self.reset()
+
+    def reset(self) -> None:
+        self.zoom = 1.0
+        self.left = self.top = 0.0
+
+    def _view_size(self) -> tuple[int, int]:
+        return max(1, round(self.width / self.zoom)), max(1, round(self.height / self.zoom))
+
+    def _set_origin(self, left: float, top: float) -> None:
+        w, h = self._view_size()
+        self.left = min(max(0.0, left), self.width - w)
+        self.top = min(max(0.0, top), self.height - h)
+
+    def zoom_at(self, factor: float, x: int, y: int) -> None:
+        w, h = self._view_size()
+        fx, fy = x / self.preview_width, y / self.preview_height
+        self.zoom = min(8.0, max(1.0, self.zoom * factor))
+        new_w, new_h = self._view_size()
+        self._set_origin(self.left + (w - new_w) * fx, self.top + (h - new_h) * fy)
+
+    def pan(self, dx: int, dy: int) -> None:
+        w, h = self._view_size()
+        self._set_origin(self.left - dx * w / self.preview_width, self.top - dy * h / self.preview_height)
+
+    def image_point(self, x: int, y: int) -> tuple[int, int]:
+        w, h = self._view_size()
+        ix = min(w - 1, max(0, int((x + 0.5) * w / self.preview_width)))
+        iy = min(h - 1, max(0, int((y + 0.5) * h / self.preview_height)))
+        return round(self.left) + ix, round(self.top) + iy
+
+    def render(self, roi: tuple[int, int, int, int] | None) -> np.ndarray:
+        left, top = round(self.left), round(self.top)
+        w, h = self._view_size()
+        view = self.image[top:top + h, left:left + w]
+        interpolation = cv2.INTER_NEAREST if w <= self.preview_width else cv2.INTER_AREA
+        preview = cv2.resize(view, self.preview_size, interpolation=interpolation)
+        if roi is not None:
+            x, y, rw, rh = roi
+            sx, sy = self.preview_width / w, self.preview_height / h
+            p1 = (round((x - left) * sx), round((y - top) * sy))
+            p2 = (round((x + rw - left) * sx) - 1, round((y + rh - top) * sy) - 1)
+            cv2.rectangle(preview, p1, p2, (0, 255, 0), 1)
+        return preview
+
+
 def select_roi(image: np.ndarray) -> tuple[int, int, int, int] | None:
-    scale = min(1.0, 1280 / image.shape[1], 720 / image.shape[0])
-    preview = cv2.resize(image, None, fx=scale, fy=scale) if scale < 1 else image
-    x, y, w, h = map(int, cv2.selectROI("Select target; Enter confirms", preview, showCrosshair=True))
-    cv2.destroyWindow("Select target; Enter confirms")
-    if not w or not h:
-        return None
-    x1, y1 = round(x / scale), round(y / scale)
-    x2, y2 = min(image.shape[1], round((x + w) / scale)), min(image.shape[0], round((y + h) / scale))
-    return x1, y1, x2 - x1, y2 - y1
+    title = "Select target - Wheel or +/-: zoom | Right drag: pan | Enter: confirm"
+    viewport = _RoiViewport(image)
+    roi = start = pan_start = None
+    dirty = False
+
+    def on_mouse(event, x, y, flags, _userdata):
+        nonlocal roi, start, pan_start, dirty
+        if event == cv2.EVENT_MOUSEWHEEL and start is None and pan_start is None:
+            delta = (flags >> 16) & 0xFFFF
+            if delta:
+                viewport.zoom_at(1.25 if delta < 0x8000 else 1 / 1.25, x, y)
+                dirty = True
+        elif event == cv2.EVENT_RBUTTONDOWN and start is None:
+            pan_start = (x, y)
+        elif event == cv2.EVENT_RBUTTONUP:
+            pan_start = None
+        elif event == cv2.EVENT_MOUSEMOVE and pan_start is not None:
+            viewport.pan(x - pan_start[0], y - pan_start[1])
+            pan_start = (x, y)
+            dirty = True
+        elif event == cv2.EVENT_LBUTTONDOWN and pan_start is None:
+            start = viewport.image_point(x, y)
+            roi = None
+            dirty = True
+        elif start is not None and event in (cv2.EVENT_MOUSEMOVE, cv2.EVENT_LBUTTONUP):
+            ix, iy = viewport.image_point(x, y)
+            x1, x2 = sorted((start[0], ix))
+            y1, y2 = sorted((start[1], iy))
+            roi = (x1, y1, x2 - x1 + 1, y2 - y1 + 1)
+            if event == cv2.EVENT_LBUTTONUP:
+                start = None
+            dirty = True
+
+    cv2.namedWindow(title, cv2.WINDOW_NORMAL | cv2.WINDOW_KEEPRATIO)
+    try:
+        cv2.resizeWindow(title, *viewport.preview_size)
+        cv2.imshow(title, viewport.render(roi))
+        cv2.setMouseCallback(title, on_mouse)
+        while cv2.getWindowProperty(title, cv2.WND_PROP_VISIBLE) >= 1:
+            if dirty:
+                cv2.imshow(title, viewport.render(roi))
+                dirty = False
+            key = cv2.waitKey(25) & 0xFF
+            if key in (10, 13, 32):
+                return roi
+            if key in (27, ord("c")):
+                return None
+            if start is None and pan_start is None:
+                if key == ord("0"):
+                    viewport.reset()
+                    dirty = True
+                elif key in (ord("+"), ord("="), ord("-")):
+                    viewport.zoom_at(1.25 if key != ord("-") else 1 / 1.25,
+                                     viewport.preview_width // 2, viewport.preview_height // 2)
+                    dirty = True
+    finally:
+        # 用户可能已经点了窗口关闭按钮。
+        try:
+            cv2.destroyWindow(title)
+        except cv2.error:
+            pass
+    return None
 
 
 def read_settings() -> dict[str, int]:
@@ -144,7 +267,6 @@ def print_config(name: str, mode: str, settings: dict[str, int]) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="截图、阈值调试、制作黑底特征图及测试匹配度")
     parser.add_argument("--image", type=Path, help="从已有截图开始；不指定则按 C 截取游戏画面")
-    parser.add_argument("--test-image", type=Path, help="测试匹配时使用已有截图，不指定则截取当前游戏画面")
     parser.add_argument("--name", help="保存时使用的特征名，例如 IconDailyRewardFeature1")
     parser.add_argument("--output-dir", type=Path, help="特征图输出目录")
     args = parser.parse_args()
@@ -158,9 +280,6 @@ def main() -> None:
         image = normalize_capture(raw)
     roi = None
     mode = "raw"
-    saved_path = None
-    saved_mode = None
-    saved_settings = None
     last_preview_error = None
 
     cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL)
@@ -169,7 +288,8 @@ def main() -> None:
     cv2.resizeWindow(CONTROLS, 520, 320)
     for name, initial, maximum in TRACKBARS:
         cv2.createTrackbar(name, CONTROLS, initial, maximum, lambda _value: None)
-    print("C 截图并自动存原图 | R 框选 | H HSV | G 灰度 | N 原色 | S 保存 | T 测试新截图 | Q 退出")
+    print("C 截图并自动存原图 | R 框选 | H HSV | G 灰度 | N 原色 | S 保存 | T 实时测试（可重复） | Q 退出")
+    print("框选窗口可拖大：滚轮或 +/- 缩放，右键拖动平移，0 恢复全图，Enter 确认，Esc 取消。")
     print("选取 ROI 后调节阈值；预览中白色为保留像素。保存时黑底以外保留原色。")
     try:
         while cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) >= 1:
@@ -197,8 +317,7 @@ def main() -> None:
                 break
             try:
                 if key == ord("c"):
-                    from whimbox.interaction.interaction_core import itt
-                    image = normalize_capture(itt.capture())
+                    image = capture_game()
                     roi = None
                     stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
                     shot_path = snapshot_dir / f"{stamp}.png"
@@ -217,20 +336,13 @@ def main() -> None:
                     name = validate_name(args.name or input("请输入特征名称（不带 .png）：").strip())
                     path = output_dir / f"{name}.png"
                     save_png(path, feature)
-                    saved_path, saved_mode, saved_settings = path, mode, settings.copy()
                     print(f"已保存：{path}")
                     print_config(name, mode, settings)
                 elif key == ord("t"):
-                    if saved_path is None:
-                        raise ValueError("请先按 S 保存特征图")
-                    if args.test_image:
-                        raw = cv2.imdecode(np.fromfile(str(args.test_image), dtype=np.uint8), cv2.IMREAD_COLOR)
-                    else:
-                        from whimbox.interaction.interaction_core import itt
-                        raw = itt.capture()
-                    test_image = normalize_capture(raw)
-                    rate = match_saved_feature(saved_path, test_image, saved_mode, saved_settings)
-                    print(f"{saved_path.name} 当前画面匹配度：{rate:.4f}")
+                    if image is None:
+                        raise ValueError("请先按 C 截图、按 R 框选目标")
+                    rate = match_live_feature(image, roi, mode, read_settings())
+                    print(f"当前游戏画面匹配度：{rate:.4f}")
             except (ValueError, FileExistsError, OSError, cv2.error) as exc:
                 print(f"操作失败：{exc}")
     finally:
