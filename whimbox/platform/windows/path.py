@@ -17,6 +17,10 @@ class WindowsPathManager(PathManager):
 
     PROCESS_NAME = 'X6Game-Win64-Shipping.exe'
 
+    # 游戏主窗口标题（简中/繁中/英文客户端，注意标题尾部含两个空格）
+    WINDOW_TITLES = ['无限暖暖  ', '無限暖暖  ', 'Infinity Nikki  ']
+    WINDOW_CLASS_NAME = 'UnrealWindow'
+
     def find_game_launcher_folder(self) -> str:
         key_path = 'Software\\InfinityNikki Launcher'
         try:
@@ -54,3 +58,6 @@ class WindowsPathManager(PathManager):
 
     def get_process_name(self) -> str:
         return self.PROCESS_NAME
+
+    def get_window_titles(self) -> list:
+        return list(self.WINDOW_TITLES)

@@ -15,14 +15,22 @@ from whimbox.config.config import global_config
 from whimbox.agent import whimbox_agent
 from whimbox.event_bus import set_notifier
 from whimbox.plugin_runtime import get_registry, init_plugins, get_loaded_plugins, get_plugins_version
+from whimbox.rpc_common import UNHANDLED
 from whimbox.rpc_method_groups import (
-    UNHANDLED,
     handle_background_method,
     handle_config_method,
     handle_map_mask_method,
     handle_script_method,
     handle_weixin_method,
 )
+from whimbox.rpc_handle_group import (
+    _enrich_binding,
+    _enrich_instance,
+    handle_handle_method,
+    instances_signature,
+    suggest_bind_mode,
+)
+from whimbox.common.handle_lib import HANDLE_OBJ, list_game_instances
 from whimbox.agent_workspace.session import compose_user_content, has_content
 from whimbox.session_manager import session_manager
 from whimbox.task_manager import task_manager
@@ -919,6 +927,11 @@ async def _dispatch(method: str, params: Dict[str, Any]) -> Any:
             _notify("event.session.state", session)
         return {"ok": True}
 
+    if method == "bg.status":
+        from whimbox.task.minigame_task.shuttle_adventure_task import get_bg_status
+
+        return get_bg_status()
+
     if method == "task.run":
         session_id = params.get("session_id")
         tool_id = params.get("tool_id")
@@ -987,6 +1000,10 @@ async def _dispatch(method: str, params: Dict[str, Any]) -> Any:
         return result
 
     result = await handle_weixin_method(method, params)
+    if result is not UNHANDLED:
+        return result
+
+    result = handle_handle_method(method, params)
     if result is not UNHANDLED:
         return result
 
@@ -1059,6 +1076,44 @@ async def _ws_handler(websocket):
         _client_send_locks.pop(websocket, None)
 
 
+async def _game_instance_watcher() -> None:
+    """后台轮询游戏实例变化，愈合式维护绑定并广播。
+
+    策略（尊重「任务运行中禁止换绑」约束）：
+    - 每 ~3s 取一次 list_game_instances，按 pid+server+alive 签名检测变化。
+    - 仅在「当前无有效绑定」**且**「无任务在跑」时自动 auto_bind / unbind——
+      即只负责「绑定丢失时愈合」，绝不把当前有效绑定切走（不误伤在跑脚本）。
+    - 任何实例集合变化都广播 event.game_instances_changed（含 instances / binding / mode），
+      前端据此刷新下拉框与控件可用态（single→禁用下拉，multi→可下拉）。
+    """
+    last_sig: Optional[str] = None
+    while True:
+        await asyncio.sleep(3)
+        try:
+            instances = list_game_instances()
+            sig = instances_signature(instances)
+            if sig == last_sig:
+                continue
+            last_sig = sig
+            binding = HANDLE_OBJ.get_binding_info()
+            if (not binding.get('alive')) and not task_manager.has_active():
+                if instances:
+                    HANDLE_OBJ.auto_bind()
+                else:
+                    HANDLE_OBJ.unbind()
+                binding = HANDLE_OBJ.get_binding_info()
+            _notify(
+                'event.game_instances_changed',
+                {
+                    'instances': [_enrich_instance(it) for it in instances],
+                    'binding': _enrich_binding(binding),
+                    'mode': suggest_bind_mode(instances),
+                },
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.debug(f'游戏实例监视器错误: {exc}')
+
+
 async def start_rpc_server():
     host = RPC_CONFIG["host"]
     port = RPC_CONFIG["port"]
@@ -1068,6 +1123,7 @@ async def start_rpc_server():
     set_notifier(notify_event)
     asyncio.create_task(weixin_service.auto_restore())
     _start_overlay_hotkey_listener()
+    asyncio.create_task(_game_instance_watcher())
     scripts_watcher.start()
     try:
         async with websockets.serve(_ws_handler, host, port, max_size=10 * 1024 * 1024):

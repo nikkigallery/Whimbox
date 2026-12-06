@@ -23,6 +23,24 @@ class WindowManager(ABC):
     def find_process(self, process_name: Optional[str], pid: Optional[int]) -> Any:
         """Locate a process and return its native handle, or None if not found."""
 
+    def find_window_by_title(self, title_list: list, class_name: Optional[str] = None) -> Any:
+        """Optional capability: locate a top-level window by exact title.
+
+        *title_list* is a list of candidate window titles (tried in order).
+        *class_name*, when given, additionally requires the window class to match.
+        Return the native handle, or None when not found / unsupported.
+        """
+        return None
+
+    def get_window_title(self, native_handle: Any) -> Optional[str]:
+        """Optional capability: return the visible window title text.
+
+        Used to build human-readable instance entries (pid + server + title) for
+        the multi-instance binding selector. Return None when unsupported or the
+        handle is not alive.
+        """
+        return None
+
     @abstractmethod
     def get_pid(self, native_handle: Any, process_name: Optional[str]) -> Optional[int]:
         """Resolve the PID from a native handle."""
@@ -136,3 +154,11 @@ class PathManager(ABC):
     @abstractmethod
     def get_process_name(self) -> str:
         """Return the platform-specific process/bundle name for the game."""
+
+    def get_window_titles(self) -> list:
+        """Optional: return candidate window titles for title-based binding.
+
+        Used by ProcessHandler when binding by window title is enabled.
+        Default implementation returns an empty list (feature unsupported).
+        """
+        return []
