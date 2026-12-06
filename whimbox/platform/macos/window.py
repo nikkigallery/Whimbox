@@ -34,6 +34,16 @@ class MacOSWindowManager(WindowManager):
             return native_handle.processIdentifier()
         return None
 
+    def get_window_title(self, native_handle: Any) -> Optional[str]:
+        """Return the application's localized name, or None."""
+        if native_handle is not None:
+            try:
+                name = native_handle.localizedName()
+                return name or None
+            except Exception:
+                return None
+        return None
+
     def is_foreground(self, native_handle: Any, pid: Optional[int]) -> bool:
         if native_handle is None or not pid:
             return False
