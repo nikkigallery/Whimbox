@@ -163,6 +163,14 @@ class ZhaoxiEnergyAllocationTest(unittest.TestCase):
         reward.assert_not_called()
         self.assertEqual(task.update_task_result.call_args.kwargs["status"], STATE_TYPE_FAILED)
 
+    def test_preferred_trial_first_then_newest_without_duplicates(self):
+        task = self.make_task(300, [zhaoxi.DAILY_TASK_GET_BLESS])
+        with (patch.object(zhaoxi, "energy_options", return_value={"bless": ["旧", "指定", "最新"]}),
+              patch.object(zhaoxi.global_config, "get", return_value="指定"),
+              patch.object(zhaoxi.daily_task, "BlessTask") as trial):
+            task._run_fallback_realm("bless")
+        trial.assert_called_once_with(session_id="test", level_name="指定", count=1, fallback_levels=["最新", "旧"])
+
     def test_unplanned_realm_tries_older_trials_until_success(self):
         for realm, wish, class_name in (
             ("bless", zhaoxi.DAILY_TASK_GET_BLESS, "BlessTask"),

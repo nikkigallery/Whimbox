@@ -118,9 +118,12 @@
         }
     },
     "OneDragonEnergyAllocation": {
+        "double_priority": {"value": "true", "description": "双倍活动优先"},
+        "default_monster": {"value": "无畏心芒", "description": "魔物试炼幻境默认关卡"},
+        "default_bless": {"value": "理想之城", "description": "祝福闪光幻境默认关卡"},
         "material_cost": {
             "value": "数量最多的材料",
-            "description": "素材激化幻境消耗材料"
+            "description": "素材激化幻境默认消耗材料"
         },
         "items": {
             "value": [

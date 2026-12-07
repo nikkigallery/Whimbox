@@ -37,6 +37,8 @@ class BlessTask(TaskTemplate):
     @register_step("选择难度")
     def step3(self):
         if not wait_until_appear_then_click(TextBlessHuanjingDifficulty3):
+            if self.fallback_levels is not None:
+                return retry_missing_quick_play(self, "未找到困难难度选择按钮")
             raise Exception("未找到困难难度选择按钮")
     
     @register_step("开始快速挑战")

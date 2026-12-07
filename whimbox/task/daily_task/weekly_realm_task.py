@@ -51,11 +51,12 @@ def read_weekly_realm_count():
 
 
 class WeeklyRealmTask(TaskTemplate):
-    def __init__(self, session_id, realm_target=None):
+    def __init__(self, session_id, realm_target=None, *, max_runs=None):
         super().__init__(session_id=session_id, name="weekly_realm_task")
         if realm_target is None:
             realm_target = global_config.get("OneDragon", "realm_target")
         self.realm_target = _normalize_realm_targets(realm_target)
+        self.max_runs = max_runs
         self.bless_sparkle_full = False
 
     @register_step()
@@ -66,6 +67,8 @@ class WeeklyRealmTask(TaskTemplate):
         self.log_to_gui("检查周本完成情况")
         finished_count, total_count = read_weekly_realm_count()
         self.needed_completions = min(len(self.realm_target), total_count) - finished_count
+        if getattr(self, "max_runs", None) is not None:
+            self.needed_completions = min(self.needed_completions, self.max_runs)
         self.log_to_gui(f"每周幻境完成情况：{finished_count}/{total_count}，已选 {len(self.realm_target)} 个")
         if self.needed_completions <= 0:
             self.update_task_result(message="已达到配置的周本完成数量，跳过", data=True)
@@ -144,6 +147,8 @@ class WeeklyRealmTask(TaskTemplate):
                 return STEP_NAME_FINISH
             recover_page = not completed
             newly_completed += int(completed)
+            if getattr(self, "max_runs", None) is not None and newly_completed >= self.needed_completions:
+                break
 
         if self.need_stop():
             return STEP_NAME_FINISH

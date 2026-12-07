@@ -33,6 +33,20 @@ def energy_options():
     }
 
 
+DEFAULT_LEVELS = {"monster": "无畏心芒", "bless": "理想之城"}
+
+
+def realm_preferences(config):
+    section = "OneDragonEnergyAllocation"
+    options = energy_options()
+    prefs = {"double_priority": config.get_bool(section, "double_priority", True)}
+    for kind, default in DEFAULT_LEVELS.items():
+        key = "default_" + kind
+        value = config.get(section, key, default)
+        prefs[key] = value if value in options[kind] else default
+    return prefs
+
+
 def material_cost_options():
     with open(os.path.join(ASSETS_PATH, "material.json"), encoding="utf-8") as file:
         materials = json.load(file)

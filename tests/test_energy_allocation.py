@@ -105,7 +105,8 @@ class EnergyAllocationTests(unittest.TestCase):
         self.assertEqual(merged[0]["target"], ["卷卷", "奇格格达"])
         self.assertEqual(merged[1:], DEFAULT_ITEMS[1:])
 
-    def test_one_dragon_passes_all_selected_weekly_targets_to_one_task(self):
+    @patch('whimbox.task.daily_task.double_activity.detect_active', return_value=[])
+    def test_one_dragon_passes_all_selected_weekly_targets_to_one_task(self, _detect):
         task = object.__new__(AllInOneTask)
         task.session_id = "test"
         selected = ["创造的空洞", "奇格格达", "卷卷"]
@@ -120,7 +121,8 @@ class EnergyAllocationTests(unittest.TestCase):
         weekly.assert_called_once_with(session_id="test", realm_target=selected)
         weekly.return_value.task_run.assert_called_once_with()
 
-    def test_zhaoxi_reward_is_claimed_after_remaining_energy(self):
+    @patch('whimbox.task.daily_task.double_activity.detect_active', return_value=[])
+    def test_zhaoxi_reward_is_claimed_after_remaining_energy(self, _detect):
         task = object.__new__(AllInOneTask)
         task.session_id = "test"
         task.energy_items = copy.deepcopy(DEFAULT_ITEMS)

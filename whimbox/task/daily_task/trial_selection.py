@@ -25,19 +25,19 @@ def select_trial_level(task, first, fallback_levels):
     return STEP_NAME_FINISH
 
 
-def retry_missing_quick_play(task):
+def retry_missing_quick_play(task, reason="未找到快速挑战按钮"):
     """按钮尚未点击：只返回选关步骤，不退出幻境或重新进入副本。"""
     if task.need_stop():
         return STEP_NAME_FINISH
     if task.fallback_levels is None:
         # 指定试炼：原地重选同一关一次，耗尽后不能换到别的关卡。
         task.fallback_levels = []
-        task.log_to_gui(f"{task.level_name}未找到快速挑战按钮，在当前列表重试一次")
+        task.log_to_gui(f"{task.level_name}{reason}，在当前列表重试一次")
     elif task.fallback_levels:
         previous = task.level_name
         task.level_name, *task.fallback_levels = task.fallback_levels
-        task.log_to_gui(f"{previous}未找到快速挑战按钮，在当前列表改试{task.level_name}")
+        task.log_to_gui(f"{previous}{reason}，在当前列表改试{task.level_name}")
     else:
-        task.update_task_result(status=STATE_TYPE_FAILED, message=f"{task.level_name}未找到快速挑战按钮")
+        task.update_task_result(status=STATE_TYPE_FAILED, message=f"{task.level_name}{reason}")
         return STEP_NAME_FINISH
     return "step2"

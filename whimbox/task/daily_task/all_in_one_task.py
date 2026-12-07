@@ -22,7 +22,8 @@ from whimbox.common.scripts_manager import scripts_manager
 from whimbox.task.daily_task.xinghai_run_task import XinghaiRunTask
 from whimbox.ui.page_assets import page_bigmap, page_main
 from whimbox.ui.ui import ui_control
-from whimbox.common.energy_allocation import DEFAULT_ITEMS, normalize_energy_items
+from whimbox.common.energy_allocation import DEFAULT_ITEMS, normalize_energy_items, realm_preferences
+from whimbox.task.daily_task.double_activity import iter_energy_steps, credited_runs
 from whimbox.ability.ability import ability_manager
 from whimbox.ability.cvar import ABILITY_NAME_SHAPESHIFTING, ABILITY_NAME_SNOW
 from whimbox.action.magnet import MagnetTask
@@ -494,16 +495,18 @@ class AllInOneTask(TaskTemplate):
         energy_ran = False
         stopped = False
         claim_zhaoxi_reward = False
-        for index, item in enumerate(enabled):
+        credits = {}
+        prefs = realm_preferences(global_config)
+        for item, keep_page in iter_energy_steps(enabled, prefs, credits, self.need_stop, self.log_to_gui):
             if self.need_stop():
                 stopped = True
                 break
             kind, target, count = item["type"], item["target"], item["count"]
-            keep_page = index + 1 < len(enabled) and enabled[index + 1]["type"] == kind
             if kind == "weekly":
                 if not target:
                     continue
-                task = daily_task.WeeklyRealmTask(session_id=self.session_id, realm_target=target)
+                task = daily_task.WeeklyRealmTask(session_id=self.session_id, realm_target=target,
+                                                 **({"max_runs": count} if "bonus_energy" in item else {}))
             elif kind == "monster":
                 task = daily_task.MonsterTask(
                     session_id=self.session_id, level_name=target, count=count, keep_page=keep_page
@@ -525,10 +528,12 @@ class AllInOneTask(TaskTemplate):
             if kind == "zhaoxi":
                 self.log_to_gui("体力分配：完成朝夕心愿")
             elif kind == "weekly":
-                self.log_to_gui(f"体力分配：周本（{'、'.join(target)}）")
+                prefix = "双倍活动优先" if "bonus_energy" in item else "体力分配"
+                self.log_to_gui(f"{prefix}：周本（{'、'.join(target)}）")
             else:
                 count_label = f"{count}次" if count != "remaining" else "消耗剩余能量"
-                self.log_to_gui(f"体力分配：{target} {count_label}")
+                prefix = "双倍活动优先" if "bonus_energy" in item else "体力分配"
+                self.log_to_gui(f"{prefix}：{target} {count_label}")
             energy_ran |= kind in ENERGY_REALM_LABELS
             result = task.task_run()
             result_data = result.data if isinstance(result.data, dict) else {}
@@ -536,6 +541,8 @@ class AllInOneTask(TaskTemplate):
             if result.status == STATE_TYPE_STOP:
                 stopped = True
                 break
+            if kind != "weekly" and "bonus_energy" in item and result.status == STATE_TYPE_SUCCESS and not self.need_stop():
+                credits[kind, target] = credited_runs(item, self.log_to_gui)
             if kind in ENERGY_REALM_LABELS and result.status != STATE_TYPE_SUCCESS:
                 label = ENERGY_REALM_LABELS[kind]
                 if kind != "weekly":

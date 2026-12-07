@@ -10,7 +10,7 @@ import time
 from whimbox.common.utils.ui_utils import *
 from whimbox.task.daily_task.cvar import *
 from whimbox.common.logger import logger
-from whimbox.common.energy_allocation import DEFAULT_MATERIAL_COST, energy_options
+from whimbox.common.energy_allocation import DEFAULT_MATERIAL_COST, energy_options, DEFAULT_LEVELS
 from whimbox.task.navigation_task.auto_path_task import AutoPathTask
 from whimbox.task.photo_task.daily_photo_task import DailyPhotoTask
 from whimbox.task import daily_task
@@ -201,13 +201,17 @@ class ZhaoxiTask(TaskTemplate):
             self.log_to_gui("补做朝夕心愿：素材激化幻境，兑换闪亮泡泡 1次")
             return daily_task.JihuaTask(
                 session_id=self.session_id, target_material="闪亮泡泡",
-                cost_material=DEFAULT_MATERIAL_COST, count=1,
+                cost_material=global_config.get("OneDragonEnergyAllocation", "material_cost", DEFAULT_MATERIAL_COST), count=1,
             ).task_run()
 
         task_class = daily_task.BlessTask if realm == "bless" else daily_task.MonsterTask
         if self.need_stop():
             return TaskResult(status=STATE_TYPE_STOP)
         levels = energy_options()[realm][::-1]
+        preferred = global_config.get("OneDragonEnergyAllocation", "default_" + realm, DEFAULT_LEVELS[realm])
+        if preferred in levels:
+            levels.remove(preferred)
+            levels.insert(0, preferred)
         if not levels:
             return None
         self.log_to_gui(f"补做朝夕心愿：从{levels[0]}开始查找，挑战 1次")

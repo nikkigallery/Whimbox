@@ -8,7 +8,7 @@ from typing import Any, Dict
 from whimbox.common.custom_flow import get_custom_flow_state, save_custom_flow_state
 from whimbox.common.energy_allocation import (
     DEFAULT_ITEMS, DEFAULT_MATERIAL_COST, energy_options, material_cost_options,
-    normalize_energy_items, normalize_material_cost,
+    normalize_energy_items, normalize_material_cost, realm_preferences,
 )
 from whimbox.common.path_lib import ASSETS_PATH
 from whimbox.common.scripts_manager import scripts_manager
@@ -99,14 +99,27 @@ def handle_config_method(method: str, params: Dict[str, Any]) -> Any:
             ))
         except ValueError:
             material_cost = DEFAULT_MATERIAL_COST
-        return {"items": items, "material_cost": material_cost,
+        return {**realm_preferences(global_config), "items": items, "material_cost": material_cost,
                 "options": {**energy_options(), "material_cost": material_cost_options()}}
 
     if method == "one_dragon.energy.update":
-        if "items" not in params and "material_cost" not in params:
+        if not {"items", "material_cost", "default_monster", "default_bless", "double_priority"}.intersection(params):
             raise ValueError("没有要保存的体力分配配置")
         items = normalize_energy_items(params["items"]) if "items" in params else None
         material_cost = normalize_material_cost(params["material_cost"]) if "material_cost" in params else None
+        updates = {}
+        if "double_priority" in params:
+            if type(params["double_priority"]) is not bool:
+                raise ValueError("双倍活动优先必须是布尔值")
+            updates["double_priority"] = str(params["double_priority"]).lower()
+        for kind in ("bless", "monster"):
+            key = "default_" + kind
+            if key in params:
+                if params[key] not in energy_options()[kind]:
+                    raise ValueError(f"不支持的默认关卡: {params[key]}")
+                updates[key] = params[key]
+        for key, value in updates.items():
+            global_config.set("OneDragonEnergyAllocation", key, value)
         if items is not None:
             global_config.set("OneDragonEnergyAllocation", "items", items)
         if material_cost is not None:
