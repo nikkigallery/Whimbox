@@ -13,6 +13,7 @@ from whimbox.map.map import nikki_map
 from whimbox.map.convert import convert_GameLoc_to_PngMapPx
 from whimbox.map.detection.cvars import MAP_NAME_STARSEA
 from whimbox.task.daily_task.starsea_task.lookbook_like_task import LookbookLikeTask
+from whimbox.task.daily_task.starsea_task.meteor_task import MeteorTask
 from whimbox.task.photo_task.daily_photo_task import DailyPhotoTask
 from whimbox.task.navigation_task.auto_path_task import AutoPathTask
 
@@ -98,7 +99,7 @@ xhsg_task_info_list = [
     {
         "key_words": ["1次流星"],
         "score": 200,
-        "priority": 0,
+        "priority": 4,
         "task_name": XHSG_TASK_METEOR
     },
     {
@@ -159,7 +160,7 @@ class XinghaiTask(TaskTemplate):
             itt.move_and_click(click_pos, anchor=ANCHOR_CENTER)
             time.sleep(0.3)
             if not itt.get_img_existence(IconXhsgTaskFinished):
-                task_text = itt.ocr_single_line(AreaXhsgTaskText)
+                task_text = "".join(itt.ocr_single_line(AreaXhsgTaskText).split())
                 logger.info(f"任务文本：{task_text}")
                 for task_info in xhsg_task_info_list:
                     is_match = True
@@ -168,7 +169,7 @@ class XinghaiTask(TaskTemplate):
                             is_match = False
                             break
                     if is_match:
-                        return task_info
+                        return {**task_info, "card_pos": click_pos}
                 return None
             else:
                 return None
@@ -217,6 +218,8 @@ class XinghaiTask(TaskTemplate):
             if self.current_score >= 500 or self.need_stop():
                 break
             task_name = task['task_name']
+            if task_name == XHSG_TASK_METEOR:
+                task_dict[task_name] = MeteorTask(self.session_id, task['card_pos'])
             if task_name in task_dict:
                 # 如果已经完成变身动物3次任务，则变身动物1次的任务也肯定完成了
                 if task_name == XHSG_TASK_TRANS_ANIMAL_ONE and XHSG_TASK_TRANS_ANIMAL_THREE in self.done_task_names:

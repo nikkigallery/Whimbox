@@ -4,6 +4,7 @@ from whimbox.ui.page_assets import *
 from whimbox.map.convert import convert_GameLoc_to_PngMapPx
 from whimbox.map.map import nikki_map
 from whimbox.map.detection.cvars import MAP_NAME_STARSEA
+from whimbox.action.bell import ring_bell
 from whimbox.common.keybind import keybind
 from whimbox.common.utils.ui_utils import *
 from whimbox.task.navigation_task.auto_path_task import AutoPathTask, AutoPathClickSkipMonitor
@@ -21,9 +22,7 @@ class XinghaiRunTask(TaskTemplate):
 
     @register_step("摇铃")
     def step1(self):
-        itt.key_down(keybind.KEYBIND_BELL)
-        time.sleep(4)
-        itt.key_up(keybind.KEYBIND_BELL)
+        ring_bell(self.stop_flag)
         wait_until_appear(IconPageMainFeature, retry_time=10)
 
     @register_step("查看星光结晶位置")

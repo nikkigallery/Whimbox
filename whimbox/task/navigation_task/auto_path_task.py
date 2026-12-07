@@ -8,6 +8,7 @@ from whimbox.map.map import nikki_map
 from whimbox.view_and_move.view import *
 from whimbox.view_and_move.move import *
 from whimbox.ability.ability import ability_manager
+from whimbox.action.bell import ring_bell
 from whimbox.action.pickup import PickupTask
 from whimbox.action.catch_insect import CatchInsectTask
 from whimbox.action.floral_insect import FloralInsectTask
@@ -631,6 +632,8 @@ class AutoPathTask(TaskTemplate):
                     from whimbox.task.daily_task.starsea_task.place_item_task import PlaceItemTask
                     place_item_task = PlaceItemTask(session_id=self.session_id)
                     task_result = place_item_task.task_run()
+                elif self.target_point.action == ACTION_RING_BELL:
+                    ring_bell(self.stop_flag)
                 elif self.target_point.action == ACTION_GROUP_CHAT:
                     from whimbox.task.daily_task.starsea_task.group_chat_task import GroupChatTask
                     group_chat_task = GroupChatTask(session_id=self.session_id)
