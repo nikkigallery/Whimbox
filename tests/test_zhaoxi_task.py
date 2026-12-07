@@ -1,9 +1,66 @@
 import unittest
 from unittest.mock import Mock, call, patch
 
-from whimbox.task.daily_task import zhaoxi_task as zhaoxi
+from whimbox.task.daily_task import trial_selection, zhaoxi_task as zhaoxi
 from whimbox.task.daily_task.zhaoxi_task import ZhaoxiTask
-from whimbox.task.task_template import STATE_TYPE_ERROR, STATE_TYPE_FAILED, STATE_TYPE_STOP, TaskResult, TaskTemplate
+from whimbox.task.task_template import STATE_TYPE_FAILED, STATE_TYPE_STOP, TaskResult, TaskTemplate
+
+
+class TrialSelectionTest(unittest.TestCase):
+    @patch.object(trial_selection, "scroll_find_click", side_effect=[False, True])
+    def test_missing_level_tries_previous_in_same_step(self, find):
+        task = Mock()
+        task.need_stop.return_value = False
+        self.assertIsNone(trial_selection.select_trial_level(task, "最新", ["次新 | 说明", "旧"]))
+        self.assertEqual([c.args[1] for c in find.call_args_list], ["最新", "次新"])
+        task.update_task_result.assert_not_called()
+
+    @patch.object(trial_selection, "scroll_find_click", return_value=False)
+    def test_exhaustion_is_not_a_retryable_error(self, find):
+        task = Mock()
+        task.need_stop.return_value = False
+        self.assertEqual(trial_selection.select_trial_level(task, "最新", []), trial_selection.STEP_NAME_FINISH)
+        self.assertEqual(task.update_task_result.call_args.kwargs["status"], STATE_TYPE_FAILED)
+        with self.assertRaises(RuntimeError):  # 普通体力计划不换关
+            trial_selection.select_trial_level(task, "指定试炼", None)
+
+    @patch.object(trial_selection, "scroll_find_click", return_value=False)
+    def test_stop_during_search_does_not_select_another_level(self, find):
+        task = Mock()
+        task.need_stop.side_effect = [False, True]
+        self.assertEqual(trial_selection.select_trial_level(task, "最新", ["旧"]), trial_selection.STEP_NAME_FINISH)
+        find.assert_called_once()
+        task.update_task_result.assert_not_called()
+
+
+class QuickPlayRetryTest(unittest.TestCase):
+    @patch.object(trial_selection, "scroll_find_click", side_effect=[False, True, True])
+    def test_retry_starts_after_actual_selected_level(self, find):
+        task = Mock(level_name="新", fallback_levels=["中", "旧 | 说明"])
+        task.need_stop.return_value = False
+        self.assertIsNone(trial_selection.select_trial_level(task, task.level_name, task.fallback_levels))
+        self.assertEqual(task.level_name, "中")
+        self.assertEqual(trial_selection.retry_missing_quick_play(task), "step2")
+        self.assertIsNone(trial_selection.select_trial_level(task, task.level_name, task.fallback_levels))
+        self.assertEqual(task.level_name, "旧")
+        self.assertEqual(trial_selection.retry_missing_quick_play(task), trial_selection.STEP_NAME_FINISH)
+        self.assertEqual(task.update_task_result.call_args.kwargs["status"], STATE_TYPE_FAILED)
+        self.assertEqual([c.args[1] for c in find.call_args_list], ["新", "中", "旧"])
+
+    def test_fixed_level_retries_once_without_substituting(self):
+        task = Mock(level_name="指定", fallback_levels=None)
+        task.need_stop.return_value = False
+        self.assertEqual(trial_selection.retry_missing_quick_play(task), "step2")
+        self.assertEqual(task.level_name, "指定")
+        self.assertEqual(trial_selection.retry_missing_quick_play(task), trial_selection.STEP_NAME_FINISH)
+        self.assertEqual(task.update_task_result.call_args.kwargs["status"], STATE_TYPE_FAILED)
+
+    def test_stop_does_not_schedule_a_retry(self):
+        task = Mock(level_name="新", fallback_levels=["旧"])
+        task.need_stop.return_value = True
+        self.assertEqual(trial_selection.retry_missing_quick_play(task), trial_selection.STEP_NAME_FINISH)
+        self.assertEqual(task.fallback_levels, ["旧"])
+        task.update_task_result.assert_not_called()
 
 
 class ZhaoxiBlessSparkleTest(unittest.TestCase):
@@ -90,8 +147,8 @@ class ZhaoxiEnergyAllocationTest(unittest.TestCase):
             call.pickup(session_id="test", path_name="朝夕心愿_采集", excepted_num=5), call.pickup().task_run(),
             call.material(session_id="test", target_material="闪亮泡泡", cost_material=zhaoxi.DEFAULT_MATERIAL_COST, count=1),
             call.material().task_run(),
-            call.bless(session_id="test", level_name="最新祝福试炼", count=1), call.bless().task_run(),
-            call.monster(session_id="test", level_name="最新魔物试炼", count=1), call.monster().task_run(),
+            call.bless(session_id="test", level_name="最新祝福试炼", count=1, fallback_levels=["旧祝福试炼"]), call.bless().task_run(),
+            call.monster(session_id="test", level_name="最新魔物试炼", count=1, fallback_levels=["旧魔物试炼"]), call.monster().task_run(),
         ])
         self.assertEqual(task.current_score, 500)
 
@@ -115,13 +172,10 @@ class ZhaoxiEnergyAllocationTest(unittest.TestCase):
                   patch.object(zhaoxi, "energy_options", return_value={realm: ["最早", "可用", "次新", "最新"]}),
                   patch.object(zhaoxi.daily_task, class_name) as trial):
                 task = self.make_task(300, [wish])
-                trial.return_value.task_run.side_effect = [
-                    TaskResult(status=STATE_TYPE_FAILED), TaskResult(status=STATE_TYPE_ERROR), TaskResult(),
-                ]
+                trial.return_value.task_run.return_value = TaskResult()
                 task.step3()
-                self.assertEqual(trial.call_args_list, [
-                    call(session_id="test", level_name=target, count=1) for target in ("最新", "次新", "可用")
-                ])
+                trial.assert_called_once_with(session_id="test", level_name="最新", count=1,
+                                              fallback_levels=["次新", "可用", "最早"])
                 self.assertEqual(task.current_score, 500)
                 self.assertEqual(task.done_task_names, [wish])
 
@@ -131,7 +185,7 @@ class ZhaoxiEnergyAllocationTest(unittest.TestCase):
               patch.object(zhaoxi.daily_task, "MonsterTask") as trial):
             trial.return_value.task_run.return_value = TaskResult(status=STATE_TYPE_FAILED)
             task.step3()
-        self.assertEqual(trial.call_count, 2)
+        self.assertEqual(trial.call_count, 1)
         self.assertEqual(task.current_score, 300)
         self.assertEqual(task.done_task_names, [])
 
@@ -146,7 +200,7 @@ class ZhaoxiEnergyAllocationTest(unittest.TestCase):
                 task = self.make_task(300, [zhaoxi.DAILY_TASK_GET_BLESS])
                 trial.return_value.task_run.return_value = result
                 task.step3()
-                trial.assert_called_once_with(session_id="test", level_name="新", count=1)
+                trial.assert_called_once_with(session_id="test", level_name="新", count=1, fallback_levels=["旧"])
                 self.assertEqual(task.bless_sparkle_full, full)
                 self.assertEqual(task.current_score, 300)
 

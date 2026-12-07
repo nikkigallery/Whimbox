@@ -8,9 +8,10 @@ from whimbox.common.cvars import DEBUG_MODE
 from whimbox.config.config import global_config
 from whimbox.common.keybind import keybind
 from whimbox.task.daily_task.energy_count import select_energy_count
+from whimbox.task.daily_task.trial_selection import retry_missing_quick_play, select_trial_level
 
 class BlessTask(TaskTemplate):
-    def __init__(self, session_id, level_name=None, count=None, keep_page=False):
+    def __init__(self, session_id, level_name=None, count=None, keep_page=False, *, fallback_levels=None):
         super().__init__(session_id=session_id, name="bless_task")
         if not level_name:
             self.level_name = global_config.get("OneDragon", "bless_target")
@@ -18,6 +19,7 @@ class BlessTask(TaskTemplate):
             self.level_name = level_name
         self.count = count
         self.keep_page = keep_page
+        self.fallback_levels = fallback_levels
     
 
     @register_step("正在前往祝福闪光幻境")
@@ -30,9 +32,7 @@ class BlessTask(TaskTemplate):
 
     @register_step("选择试炼")
     def step2(self):
-        self.log_to_gui(f"选择试炼：{self.level_name}")
-        if not scroll_find_click(AreaBlessHuanjingLevelsSelect, self.level_name, str_match_mode=1):
-            raise Exception(f"未找到{self.level_name}")
+        return select_trial_level(self, self.level_name, self.fallback_levels)
     
     @register_step("选择难度")
     def step3(self):
@@ -42,7 +42,7 @@ class BlessTask(TaskTemplate):
     @register_step("开始快速挑战")
     def step4(self):
         if not wait_until_appear_then_click(ButtonBlessHuanjingQuickPlay):
-            raise Exception("未找到快速挑战按钮")
+            return retry_missing_quick_play(self)
         time.sleep(0.5) #等待窗口弹出
         # 如果当前幻境就是默认消耗体力的幻境，就把次数调到最大
         default_energy_cost = global_config.get("OneDragon", "energy_cost")

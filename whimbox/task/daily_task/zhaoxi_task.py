@@ -205,17 +205,14 @@ class ZhaoxiTask(TaskTemplate):
             ).task_run()
 
         task_class = daily_task.BlessTask if realm == "bless" else daily_task.MonsterTask
-        result = None
-        for target in reversed(energy_options()[realm]):
-            if self.need_stop():
-                return TaskResult(status=STATE_TYPE_STOP)
-            self.log_to_gui(f"补做朝夕心愿：{target} 1次")
-            result = task_class(session_id=self.session_id, level_name=target, count=1).task_run()
-            if result.status in (STATE_TYPE_SUCCESS, STATE_TYPE_STOP):
-                break
-            if realm == "bless" and isinstance(result.data, dict) and result.data.get("bless_sparkle_full"):
-                break  # 闪光已满，换试炼也无法领取。
-        return result
+        if self.need_stop():
+            return TaskResult(status=STATE_TYPE_STOP)
+        levels = energy_options()[realm][::-1]
+        if not levels:
+            return None
+        self.log_to_gui(f"补做朝夕心愿：从{levels[0]}开始查找，挑战 1次")
+        return task_class(session_id=self.session_id, level_name=levels[0], count=1,
+                          fallback_levels=levels[1:]).task_run()
 
     @register_step("开始做朝夕心愿任务")
     def step3(self):
@@ -349,7 +346,12 @@ class ZhaoxiTask(TaskTemplate):
     
 
 if __name__ == "__main__":
-    zhaoxi_task = ZhaoxiTask(session_id="debug", energy_allocation_mode=True)
-    zhaoxi_task.task_run()
-    print(zhaoxi_task.task_result)
+    # zhaoxi_task = ZhaoxiTask(session_id="debug", energy_allocation_mode=True)
+    # zhaoxi_task.task_run()
+    # print(zhaoxi_task.task_result)
     # zhaoxi_task.step5()
+    
+    realm = 'monster'
+    levels = energy_options()[realm][::-1]
+    daily_task.MonsterTask(session_id="debug", level_name=levels[0], count=1,
+                        fallback_levels=levels[1:]).task_run()
