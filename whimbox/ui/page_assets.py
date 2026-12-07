@@ -31,6 +31,7 @@ page_monthly_pass = TitlePage("奇迹之旅")
 page_event = TitlePage("活动大厅")
 page_setting = TitlePage("设置")
 page_play_music = TitlePage("演奏")
+page_gramophone = TitlePage("留声机")
 
 ui_page_dict = {
     "主界面": page_main,
