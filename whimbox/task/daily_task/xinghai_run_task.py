@@ -6,7 +6,7 @@ from whimbox.map.map import nikki_map
 from whimbox.map.detection.cvars import MAP_NAME_STARSEA
 from whimbox.common.keybind import keybind
 from whimbox.common.utils.ui_utils import *
-from whimbox.task.navigation_task.auto_path_task import AutoPathTask
+from whimbox.task.navigation_task.auto_path_task import AutoPathTask, AutoPathClickSkipMonitor
 
 class XinghaiRunTask(TaskTemplate):
     def __init__(self, session_id):
@@ -28,6 +28,28 @@ class XinghaiRunTask(TaskTemplate):
 
     @register_step("查看星光结晶位置")
     def step2(self):
+        # 加快进入地图的速度，避免结晶消失
+        itt.key_press(keybind.KEYBIND_MAP)
+        time.sleep(0.2)
+        while not self.need_stop():
+            if itt.get_img_existence(IconUIBigmap):
+                break
+            itt.key_press(keybind.KEYBIND_MAP)
+            time.sleep(0.2)
+        else:
+            return STEP_NAME_FINISH
+        logger.info("进入地图成功")
+
+        monitor = AutoPathClickSkipMonitor()
+        monitor.add_stop_func(self.need_stop)
+        monitor.start_threading()
+        try:
+            return self._locate_crystal()
+        finally:
+            monitor.stop_threading()
+            monitor.join()
+
+    def _locate_crystal(self):
 
         def move_map(dst_posi):
             itt.move_to(dst_posi)
@@ -41,14 +63,6 @@ class XinghaiRunTask(TaskTemplate):
         def move_map_to_right_top_corner():
             nikki_map._move_bigmap((2329, 1534))
 
-        # 加快进入地图的速度，避免结晶消失
-        itt.key_press(keybind.KEYBIND_MAP)
-        time.sleep(0.2)
-        while not self.need_stop() and not itt.get_img_existence(IconUIBigmap):
-            itt.key_press(keybind.KEYBIND_MAP)
-            time.sleep(0.2)
-        logger.info("进入地图成功")
-        
         # 阈值0.9，搜索不在当前地图画面的结晶，并点击跳转
         box = find_game_img(GameImgStarCrystal, itt.capture(), threshold=0.90, scale=1)
         if box:
@@ -114,6 +128,8 @@ class XinghaiRunTask(TaskTemplate):
             # 拖到屏幕中心
             move_map(triangle_center)
 
+        if self.need_stop():
+            return STEP_NAME_FINISH
         self.target_loc = nikki_map.get_bigmap_posi()
         logger.debug(f"星光结晶地图坐标: {self.target_loc}")
 
