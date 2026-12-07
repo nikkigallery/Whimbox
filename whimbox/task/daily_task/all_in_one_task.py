@@ -60,6 +60,7 @@ PERSISTENT_ABILITY_OPTIONS = {
 class AllInOneTask(TaskTemplate):
     @resolution_session()
     def task_run(self):
+        self._track_dashboard = True
         return super().task_run()
 
     def __init__(self, session_id):
@@ -156,6 +157,7 @@ class AllInOneTask(TaskTemplate):
             step_order.append("step_change_account")
         else:
             step_order.append("step_enter_game")
+        step_order.append("step_identify_uid")
 
         if any(step.get("enabled", True) for step in self.pre_custom_steps):
             step_order.append("step_pre_custom_steps")
@@ -192,6 +194,7 @@ class AllInOneTask(TaskTemplate):
         self.step_order = step_order
 
     def _reset_account_result_state(self):
+        self._dashboard_account = None
         self.default_step_states = {
             key: STEP_RESULT_SKIPPED for key, _, _ in DEFAULT_STEP_CONFIG
         }
@@ -216,6 +219,16 @@ class AllInOneTask(TaskTemplate):
         self.account_results.append({"account_name": self.current_account, **self._current_result_data()})
         self._reset_account_result_state()
 
+    def _record_dashboard_step(self, label, status):
+        if not getattr(self, "_track_dashboard", False):
+            return
+        try:
+            from whimbox.dashboard import record_step
+            if record_step(self._dashboard_account, label, status):
+                emit_event("event.dashboard.changed", {})
+        except Exception as exc:
+            logger.warning(f"保存看板任务记录失败：{type(exc).__name__}")
+
     def _set_default_step_result(self, key, task_result):
         status = getattr(task_result, "status", "")
         if status == STATE_TYPE_SUCCESS:
@@ -225,9 +238,13 @@ class AllInOneTask(TaskTemplate):
             self.default_step_states[key] = STEP_RESULT_SKIPPED
         else:
             self.default_step_states[key] = STEP_RESULT_FAILED
-            # self.log_to_gui(task_result.message, is_error=True)
+        if status != STATE_TYPE_STOP:
+            labels = {k: title for k, _, title in DEFAULT_STEP_CONFIG}
+            self._record_dashboard_step(labels.get(key, "朝夕心愿"), self.default_step_states[key])
 
     def _append_custom_step_result(self, result_list, step, status, message=""):
+        if status in (STEP_RESULT_SUCCESS, STEP_RESULT_FAILED):
+            self._record_dashboard_step(self._get_custom_step_title(step), status)
         result_list.append(
             {
                 "id": step.get("id", ""),
@@ -386,13 +403,28 @@ class AllInOneTask(TaskTemplate):
 
     @ register_step("")
     def step_enter_game(self):
-        if self.is_already_in_game:
-            return
-        enter_game_task = EnterGameTask(session_id=self.session_id)
-        task_result = enter_game_task.task_run()
-        if task_result.status != STATE_TYPE_SUCCESS:
-            self.update_task_result(STATE_TYPE_FAILED, task_result.message)
-            return STEP_NAME_FINISH
+        if not self.is_already_in_game:
+            task_result = EnterGameTask(session_id=self.session_id).task_run()
+            if task_result.status != STATE_TYPE_SUCCESS:
+                self.update_task_result(STATE_TYPE_FAILED, task_result.message)
+                return STEP_NAME_FINISH
+        return "step_identify_uid"
+
+    @register_step("识别搭配师编号")
+    def step_identify_uid(self):
+        import re
+        from whimbox.interaction.interaction_core import itt, ocr
+
+        self._dashboard_account = "local:" + (self.current_account or "未识别账号")
+        try:
+            frame = itt.capture()
+            if frame is not None and frame.size:
+                text = ocr.get_all_texts(frame[-45:, :260].copy(), mode=1)
+                match = re.search(r"UID\s*[:：]?\s*([1-9]\d{7,10})\b", str(text), re.I)
+                if match:
+                    self._dashboard_account = match[1]
+        except Exception as exc:
+            logger.debug(f"看板未识别到搭配师编号：{type(exc).__name__}")
 
     @register_step("")
     def step_weekly_shop(self):
@@ -420,8 +452,11 @@ class AllInOneTask(TaskTemplate):
             if not self.need_stop():
                 logger.exception("常驻能力轮盘初始化失败")
                 self.log_to_gui("常驻能力轮盘初始化失败，跳过本步骤", is_error=True)
+                self._record_dashboard_step("开启常驻能力", STEP_RESULT_FAILED)
             return
         if not ready:
+            if not self.need_stop():
+                self._record_dashboard_step("开启常驻能力", STEP_RESULT_FAILED)
             self.log_to_gui(message, is_error=True)
             return
 
@@ -432,6 +467,7 @@ class AllInOneTask(TaskTemplate):
             result = ability_tasks[ability](session_id=self.session_id).task_run()
             if result.status == STATE_TYPE_STOP:
                 return
+            self._record_dashboard_step(f"开启{ability}", STEP_RESULT_SUCCESS if result.status == STATE_TYPE_SUCCESS else STEP_RESULT_FAILED)
 
     @register_step("开始家园日常")
     def step_home_task(self):
@@ -509,6 +545,9 @@ class AllInOneTask(TaskTemplate):
             STEP_RESULT_FAILED if self.energy_failed_items
             else STEP_RESULT_SKIPPED if stopped or not energy_ran else STEP_RESULT_SUCCESS
         )
+        energy_state = self.default_step_states["step_energy_allocation"]
+        if energy_state != STEP_RESULT_SKIPPED:
+            self._record_dashboard_step("体力分配", energy_state)
         if claim_zhaoxi_reward and not stopped and not self.need_stop():
             self.log_to_gui("体力分配：领取朝夕心愿奖励")
             result = daily_task.ZhaoxiTask(

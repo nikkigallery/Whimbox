@@ -1,0 +1,279 @@
+"""Local dashboard: only summary fields, never journal credentials or task logs."""
+import json
+import re
+import threading
+import time
+import sqlite3
+from contextlib import closing, contextmanager
+from datetime import date, datetime
+from pathlib import Path
+
+
+@contextmanager
+def _database():
+    from whimbox.common.path_lib import CONFIG_PATH
+    with closing(sqlite3.connect(Path(CONFIG_PATH) / "dashboard.sqlite3", timeout=5)) as db, db:
+        db.execute("CREATE TABLE IF NOT EXISTS roles(uid TEXT PRIMARY KEY, snapshot TEXT NOT NULL)")
+        db.execute("""CREATE TABLE IF NOT EXISTS completed(day TEXT, account TEXT, label TEXT,
+                   PRIMARY KEY(day,account,label))""")
+        db.execute("CREATE TABLE IF NOT EXISTS sparkle_details(uid TEXT PRIMARY KEY, suits TEXT NOT NULL)")
+        db.execute("""CREATE TABLE IF NOT EXISTS failed_steps(day TEXT, account TEXT, label TEXT,
+                   PRIMARY KEY(day,account,label))""")
+        yield db
+
+
+def completed(account, label):
+    with _database() as db:
+        return db.execute("INSERT OR IGNORE INTO completed VALUES (?,?,?)",
+                   (date.today().isoformat(), account, label)).rowcount == 1
+
+
+def record_step(account, label, status):
+    if status == "success":
+        return completed(account, label)
+    if status != "failed":
+        return False  # Disabled, skipped and interrupted steps are not completed attempts.
+    with _database() as db:
+        return db.execute("INSERT OR IGNORE INTO failed_steps VALUES (?,?,?)",
+                          (date.today().isoformat(), account, label)).rowcount == 1
+
+
+# Recognized dispatch materials in the CN journal (schedule module 5766).
+_DIG_MATERIALS = frozenset("""
+风铃子 花球娘 尖帽仙 美甲金龟 兔尾绒团 瓜子珠 兔兔妆粉 草绒球 滋滋花粉 飞球果 满满果 风絮草
+画帽羽毛 花环毛团 兜帽绒羽 明珠翎羽 礅礅毛团 羽毛笔鱼 厨师帽鱼 胡子鲶鱼 手绢鱼 插梳鱼 织衣蛛 美食家蜜蜂
+芭蕾豆娘 泳镜蝽 发卡蚱蜢 刺绣蛾 珠链蝶 耳坠萤 汪汪毛线 骑士马鬃 衬衫毛团 蓝珀鸟羽 花香羊毛 布布果
+纽扣松果 珠花贝壳 小星扇贝 小绵菊 壁灯红椒 路灯花 领结毛团 抱抱绒团 名流鸦羽 发夹泥鳅 笔刷鱼 蝴蝶结鱼
+大笔刷鱼 噼啪花粉 玉簪蚱蜢 画眉毛团 胭脂芙蕖 荷包草 雾绡鱼 云尾锦鲤 纯真丝线 闪光粒子 心碎补丁 凶猛鲨布
+缠绕丝带 振翅布块 顽固皮革 回避纽扣 纠结补丁 刁钻补丁 空洞绳结 坚硬碎布 严肃皮带 激进革布 莽撞铁扣 怒火绶带
+痴妄纽扣 怅然珠串 竹刃布片 枫矢布片 花盾布片 墨晕铁扣 彷徨绳结 尘封画轴 木夹跳甲 裁衣甲 板刷狸绒 扣扣毛球
+行鹭羽 绒领毛团 结结蕨 垂穗魔果 针蕊水仙 恋恋左心鱼 恋恋右心鱼 晕妆鱼 裁尺鱼 星绸鱼 蜜妆粉 巨兽鬃绒
+巨兽掌绒 巨兽背绒 蜜妆兔绒 盗面毛团 草裙毛团 咕咕之羽 小野菊 沙沙毛团 探险家蜜蜂 发圈蛞蝓 珠贝花 枯叶缝片
+急躁布片 贪婪花布 傲慢织片 迷惘绳结 缠乱麻绳 诡诈布片 破碎陶片 惊惧鲨布 顽劣鲨布 沉沦麻缕 躁动皮革 焦枯布块
+图纹饰块 风旋果 羽巾绒 金灵毛球 汐荧蟹 晴雨伞 龙棘瑚 蓝鳞晶 革袋甲 珍蛛 埙音甲 乖僻帛片
+孤灯绳缕 惊惧绳结 喧嚣布带 嗔怨铜片 枯朽布片 偏执织片 逃避缝片 狠厉布块 怨恨绳结 阴鸷绳结 诡面鲨布 纹面鲨布
+火爆绳结 重铸布块 执拗花布 仰天鲨布 莽躁鲨布 固守饰块 铁剑鱼 机雀羽 桂冠翎羽 机芯果 蓝玉甲虫 金轴蜻蜓
+斗篷绒毛 宝钻飞鱼 石眼圣歌鱼 鎏砂石 瑰心石 映夜石 绿祷石 吐司毛团 礼服毛团 卷耳绒团 夜爵绒毛 雾妆兔绒
+晨暮尾羽 船长鸥羽 星月毛团 鸭獭绒团 莹贝好运星 克罗玛玫瑰 蕾纱鸢尾 晴露蜜伞 酸金香柠 揉纱鸢尾 未坠之露 花绘蟹
+漆星瓢虫 闪闪袋虫 漆彩瓢虫 圆号庆典天牛 小号庆典天牛 长号庆典天牛 采金娘 花曲天牛 花腹蝽 收集者布片 画家织片 创作者缝片
+作家皮革 求知者残布 童趣丝线 永囚之画
+""".split())
+_DIG_HOURS = {1: 4, 2: 8, 3: 12, 4: 20}
+
+
+def _daily_display(snapshot, now):
+    """Project the stored sample for display; never overwrite its baseline."""
+    result = dict(snapshot)
+    stamp, energy = snapshot.get("asOf"), snapshot.get("energy")
+    if stamp and energy is not None:
+        result["energy"] = 350 if stamp > now else min(350, energy + (now - stamp) // 300)
+    # CN journal compares against 04:00 on the server's current calendar date.
+    reset = (now + 8 * 3600) // 86400 * 86400 - 4 * 3600
+    if not snapshot.get("wishTimezone") and stamp and stamp < reset <= now and snapshot.get("wishes") is not None:
+        result["wishes"] = 0
+    finishes = snapshot.get("digFinishes")
+    if finishes is not None:
+        result["digStatus"] = ("暂无挖掘" if not finishes else "努力挖掘中！"
+                               if any(t is not None and now < t for t in finishes) else
+                               "挖掘已完成" if all(t is not None for t in finishes) else "")
+    return result
+
+
+def overview():
+    today = date.today().isoformat()
+    with _database() as db:
+        now = int(time.time())
+        roles = [_daily_display(json.loads(s), now) for s, in db.execute("SELECT snapshot FROM roles ORDER BY uid")]
+        history = {}
+        for account, label in db.execute("SELECT account,label FROM completed WHERE day=? ORDER BY rowid", (today,)):
+            history.setdefault(account, []).append(label)
+        failed = {}
+        for account, label in db.execute("""SELECT account,label FROM failed_steps f WHERE day=?
+                AND NOT EXISTS (SELECT 1 FROM completed c WHERE c.day=f.day AND c.account=f.account AND c.label=f.label)
+                ORDER BY f.rowid""", (today,)):
+            failed.setdefault(account, []).append(label)
+    return {"day": today, "roles": roles, "completed": history, "failed": failed}
+
+
+def journal_snapshot(payload, role):
+    gm, own = payload.get("info_from_gm"), payload.get("info_from_self")
+    if payload.get("flag") != 0 or not isinstance(gm, dict) or not isinstance(own, dict):
+        raise ValueError("请在美鸭梨手账中同步游戏数据，再试一次")
+    uid = str(gm.get("role_id") or "")
+    if not re.fullmatch(r"[1-9]\d{5,11}", uid):
+        raise ValueError("手账未返回有效的搭配师编号")
+    def number(v):
+        if isinstance(v, str) and re.fullmatch(r"[0-9]{1,12}", v):
+            v = int(v)
+        return v if type(v) is int and v >= 0 else None
+    slots = gm.get("dispatch")
+    finishes = None
+    if isinstance(slots, list):
+        finishes = []
+        for slot in slots[:4]:
+            if not isinstance(slot, dict) or not isinstance(slot.get("text"), str) or slot["text"] not in _DIG_MATERIALS:
+                continue
+            start, hours = number(slot.get("start_time")), _DIG_HOURS.get(number(slot.get("spend_time")))
+            finishes.append(start + 3600 * hours if start is not None and hours else None)
+    balls = own.get("magic_ball_list")
+    variants = {(str(i["magic_ball_id"]), str(i["magic_ball_color"])) for i in balls
+                if isinstance(i, dict) and i.get("magic_ball_id") is not None
+                and i.get("magic_ball_color") is not None} if isinstance(balls, list) else None
+    role = role if isinstance(role, dict) and str(role.get("uid") or role.get("role_id") or uid) == uid else {}
+    name = role.get("nickname") or role.get("role_name")
+    avatar = role.get("avatar")
+    if isinstance(avatar, str) and avatar.startswith("//"):
+        avatar = "https:" + avatar
+    return {"uid": uid, "name": str(name or gm.get("role_name") or uid)[:80],
+            "avatar": avatar if isinstance(avatar, str) and avatar.startswith("https://") else None,
+            "dig": len(finishes) if finishes is not None else None, "digFinishes": finishes,
+            "clothes": number(gm.get("cloth_num", own.get("cloth_num"))),
+            "sparkles": len(variants) if variants is not None else None,
+            "energy": number(gm.get("energy")), "wishes": number(gm.get("daily_task")),
+            "asOf": number(gm.get("timestamp")), "synced": datetime.now().astimezone().isoformat(timespec="seconds")}
+
+
+def sparkle_details(uid):
+    with _database() as db:
+        row = db.execute("SELECT suits FROM sparkle_details WHERE uid=?", (uid,)).fetchone()
+    return json.loads(row[0]) if row else []
+
+
+def forget_role(uid):
+    with _database() as db:
+        db.execute("DELETE FROM roles WHERE uid=?", (uid,))
+        db.execute("DELETE FROM sparkle_details WHERE uid=?", (uid,))
+    return True  # Daily completion history is independent of journal login.
+
+
+def suit_matrix(catalog, owned):
+    acquired = {(str(b.get("magic_ball_id")), str(b.get("magic_ball_color"))) for b in owned if isinstance(b, dict)}
+    colors = {str(c["flag"]): c["color_type"] for c in catalog["magic_ball_color_list"]}
+    items = {}
+    for item in catalog["magic_ball_item_list"]:
+        items.setdefault(str(item["suit_flag"]), []).append(item)
+    result = []
+    for suit in sorted(catalog["magic_ball_suit_list"], key=lambda s: s.get("updated_at") or "", reverse=True):
+        sid = str(suit["flag"])
+        rows = {}
+        for item in sorted(items.get(sid, []), key=lambda i: int(i["position_type"])):
+            part = int(item["position_type"]) - 1
+            if part not in range(3):
+                continue
+            for icon in item.get("color_icons") or []:
+                flag = str(icon["flag"])
+                color = colors.get(flag)
+                if color:
+                    rows.setdefault(color, [None]*3)[part] = {
+                        "icon": icon.get("url"), "owned": (str(item["flag"]), flag) in acquired}
+        if rows:
+            name = suit.get("name")
+            if isinstance(name, list):
+                name = next((n.get("text") for n in name if n.get("lang") == "zh-cn"), None)
+            result.append({"id": sid, "name": name or sid, "rows": [
+                {"color": c, "parts": rows[c]} for c in sorted(rows, key=lambda c: c == "彩色")]})
+    return result
+
+
+_catalog_lock = threading.Lock()
+_catalog = {}
+
+
+def _sparkle_catalog(region):
+    import requests
+    with _catalog_lock:
+        cached = _catalog.get(region.name)
+        if cached and time.monotonic() - cached[0] < 86400:
+            return cached[1]
+        res = requests.post(region.api_base + "/v1/strategy/main/suit/list",
+                            json={"client_id": region.client_id}, timeout=(5, 15))
+        res.raise_for_status()
+        data = res.json()["data"]
+        if not all(isinstance(data.get(k), list) and data[k] for k in
+                   ("magic_ball_suit_list", "magic_ball_item_list", "magic_ball_color_list")):
+            raise ValueError("闪光目录不可用")
+        catalog = {k: data[k] for k in ("magic_ball_suit_list", "magic_ball_item_list", "magic_ball_color_list")}
+        _catalog[region.name] = time.monotonic(), catalog
+        return catalog
+
+
+class JournalAuthExpired(ValueError):
+    rpc_reason = "journal_auth_expired"
+
+    def __init__(self):
+        super().__init__("登录已过期，请重新登录")
+
+
+def _check_journal_status(data):
+    code = data.get("code")
+    if code in (None, 0, "0"):
+        return
+    msg = str(data.get("info") or data.get("msg") or data.get("message") or "").lower()
+    auth = any(word in msg for word in ("登录", "登陆", "身份", "认证", "鉴权", "token", "auth"))
+    invalid = any(word in msg for word in ("过期", "无效", "失效", "失败", "invalid", "expired", "unauthorized"))
+    if (str(code) == "401" or (auth and invalid) or
+            any(word in msg for word in ("未登录", "未登陆", "not logged", "unauthorized"))):
+        raise JournalAuthExpired()
+    raise ValueError("美鸭梨手账请求失败，请稍后重试")
+
+
+def sync_journal(token, nid, expected_uid=None, region="cn"):
+    import requests
+    from whimbox.map.mask.pearpal_auth import parse_login_storage
+    from whimbox.map.mask.pearpal_debug import decode_snappy_json
+    from whimbox.map.mask.pearpal_regions import get_pearpal_region
+    config = get_pearpal_region(region)
+    creds = parse_login_storage(token, nid)
+    body = {"client_id": config.client_id, "token": creds.token, "openid": creds.openid}
+    base = config.api_base + "/v1/strategy/user/"
+    def fetch(path):
+        with requests.post(base + path, json=body, timeout=(5, 15),
+                           allow_redirects=False, stream=True) as response:
+            if response.status_code == 401:
+                raise JournalAuthExpired()
+            if response.status_code != 200:
+                raise ValueError("美鸭梨手账请求失败，请重新登录并同步游戏数据")
+            data = bytearray()
+            for chunk in response.iter_content(65536):
+                data.extend(chunk)
+                if len(data) > 16 * 1024 * 1024:
+                    raise ValueError("手账回包过大")
+            return bytes(data)
+    try:
+        profile = json.loads(fetch("info/get"))
+        _check_journal_status(profile)
+        info = profile.get("data") or {}
+        raw = fetch("note/book/info")
+        if raw.lstrip().startswith(b"{"):
+            # The normally compressed endpoint returns plain JSON on auth errors.
+            payload = json.loads(raw)
+        else:
+            payload = decode_snappy_json(raw)
+        _check_journal_status(payload)
+    except JournalAuthExpired:
+        raise
+    except Exception:
+        raise ValueError("无法读取美鸭梨手账，请确认已登录并同步游戏数据") from None
+    snapshot = journal_snapshot(payload, info.get("role"))
+    key = snapshot["uid"]
+    if config.name == "oversea":
+        key = "oversea:" + key
+        snapshot["accountKey"] = key
+        zone = str((info.get("role") or {}).get("zone_id") or "")
+        snapshot["wishTimezone"] = {"2": "Europe/Madrid", "6": "America/Los_Angeles"}.get(zone, "Asia/Shanghai")
+    if expected_uid and key != expected_uid:
+        raise ValueError("角色身份已改变，请重新登录")
+    owned = payload["info_from_self"].get("magic_ball_list")
+    matrix = None
+    if isinstance(owned, list):
+        try:
+            matrix = suit_matrix(_sparkle_catalog(config), owned)
+        except (requests.RequestException, ValueError, KeyError, TypeError):
+            pass  # A catalog outage must not discard a valid daily snapshot.
+    with _database() as db:
+        if matrix is not None:
+            db.execute("INSERT OR REPLACE INTO sparkle_details VALUES (?,?)",
+                       (key, json.dumps(matrix, ensure_ascii=False)))
+        db.execute("INSERT OR REPLACE INTO roles VALUES (?,?)",
+                   (key, json.dumps(snapshot, ensure_ascii=False)))
+    return {"uid": key}

@@ -57,6 +57,51 @@ class AllInOneTaskWeeklyShopTest(unittest.TestCase):
         shop.return_value.task_run.assert_called_once_with()
         self.assertEqual(self.task.default_step_states["step_weekly_shop"], STEP_RESULT_SUCCESS)
 
+    def test_dashboard_receives_failed_shop_and_enabled_abilities(self):
+        self.task._track_dashboard = True
+        self.task._dashboard_account = "123456789"
+        self.task.persistent_abilities = [dragon.ABILITY_NAME_SHAPESHIFTING, dragon.ABILITY_NAME_SNOW]
+        self.task.need_stop = Mock(return_value=False)
+        with (patch("whimbox.dashboard.record_step", return_value=True) as record,
+              patch.object(dragon, "emit_event"),
+              patch.object(dragon, "date") as clock,
+              patch.object(dragon, "WeeklyShopTask") as shop,
+              patch.object(dragon.ui_control, "ensure_page"),
+              patch.object(dragon.ability_manager, "init_need_ability", return_value=(True, "")),
+              patch.object(dragon, "MagnetTask") as fan, patch.object(dragon, "SnowTask") as snow):
+            clock.today.return_value = date(2026, 12, 7)
+            shop.return_value.task_run.return_value = TaskResult(status=STATE_TYPE_FAILED)
+            fan.return_value.task_run.return_value = snow.return_value.task_run.return_value = TaskResult()
+            self.task.step_weekly_shop()
+            self.task.step_enable_persistent_abilities()
+        self.assertEqual([c.args for c in record.call_args_list], [
+            ("123456789", "领取商城奖励", "failed"), ("123456789", "开启化万相", "success"),
+            ("123456789", "开启幸福雪未融", "success")])
+
+    def test_identify_once_after_enter_or_switch_before_daily_steps(self):
+        import numpy as np
+        from whimbox.interaction.interaction_core import itt, ocr
+        self.task.default_step_enabled = {}
+        self.task.current_account = ""
+        self.task.is_already_in_game = True
+        for multi, entry in [(False, "step_enter_game"), (True, "step_change_account")]:
+            self.task.change_account_enabled = multi
+            self.task._rebuild_step_order()
+            self.assertEqual(self.task.step_order[:3], ["step_start_game", entry, "step_identify_uid"])
+        with (patch.object(itt, "capture", return_value=np.zeros((100, 300, 3))) as capture,
+              patch.object(ocr, "get_all_texts", side_effect=["UID:123456789", ""]) as read,
+              patch("whimbox.dashboard.record_step", return_value=False) as save):
+            self.task._track_dashboard = True
+            self.assertEqual(self.task.step_enter_game(), "step_identify_uid")
+            self.task.step_identify_uid()
+            self.task._record_dashboard_step("A", "success")
+            self.task._record_dashboard_step("B", "failed")
+            capture.assert_called_once()
+            read.assert_called_once()
+            self.assertEqual([call.args[0] for call in save.call_args_list], ["123456789"] * 2)
+            self.task.step_identify_uid()
+            self.assertEqual(self.task._dashboard_account, "local:未识别账号")
+
     def test_shop_is_skipped_on_other_days(self):
         for day in (6, 8):
             with (self.subTest(day=day), patch.object(dragon, "date") as clock,

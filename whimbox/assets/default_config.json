@@ -16,7 +16,7 @@
     "Whimbox":{
         "stop_key": {
             "value": "/",
-            "description": "停止任务/显示小窗 的快捷键"
+            "description": "彻底停止任务的快捷键"
         },
         "pause_key": {
             "value": "]",
@@ -55,24 +55,6 @@
         "auto_floral": {
             "value": "false",
             "description": "自动连按花套能力（切换捕虫能力后，右键启停）"
-        }
-    },
-    "Agent": {
-        "model":{
-            "value": "Qwen/Qwen3.5-35B-A3B",
-            "description": "模型名称(model)"
-        },
-        "model_provider":{
-            "value": "openai",
-            "description": "提供商(model_provider)"
-        },
-        "base_url":{
-            "value": "https://api.siliconflow.cn/v1/",
-            "description": "API地址(base_url)"
-        },
-        "api_key":{
-            "value": "",
-            "description": "API密钥(api_key)"
         }
     },
     "OneDragon": {

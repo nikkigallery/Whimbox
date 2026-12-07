@@ -1,12 +1,8 @@
 from __future__ import annotations
 
-import asyncio
 from dataclasses import dataclass, field
 from typing import Any
-from uuid import uuid4
 
-from whimbox.agent import whimbox_agent
-from whimbox.event_bus import emit_event
 from whimbox.plugin_runtime import get_registry
 from whimbox.session_manager import session_manager
 from whimbox.task_manager import task_manager
@@ -53,7 +49,7 @@ def resolve_channel_session_id(session_id: str | None = None) -> str:
 
 
 def is_session_busy(session_id: str) -> bool:
-    return whimbox_agent.is_tool_running(session_id) or task_manager.has_active(session_id)
+    return task_manager.has_active(session_id)
 
 
 def _resolve_tool_display_name(tool_id: str) -> str:
@@ -79,23 +75,15 @@ def describe_session_activity(session_id: str) -> str:
             return f"当前已有任务在运行：{task_name}。请先发送“停止”或等待任务结束。"
         return "当前已有任务在运行，请先发送“停止”或等待任务结束。"
 
-    running_tool = str(whimbox_agent.get_running_tool(session_id) or "").strip()
-    if running_tool:
-        return f"当前正在调用工具：{running_tool}。请先发送“停止”或等待任务结束。"
-
-    if whimbox_agent.is_tool_running(session_id):
-        return "当前正在调用工具，请先发送“停止”或等待任务结束。"
-
     return "当前正在处理上一条消息。请先发送“停止”或等待任务结束。"
 
 
 def stop_session_work(session_id: str) -> dict[str, Any]:
-    stop_result = whimbox_agent.request_stop(session_id)
     stopped_tasks = task_manager.stop_active_for_session(session_id)
-    stopped_any = bool(stop_result.get("tool_running")) or bool(stopped_tasks)
+    stopped_any = bool(stopped_tasks)
     return {
         "stopped": stopped_any,
-        "tool_running": bool(stop_result.get("tool_running")),
+        "tool_running": False,
         "task_count": len(stopped_tasks),
     }
 
@@ -111,50 +99,6 @@ def _is_stop_command(text: str) -> bool:
     return any(keyword in normalized for keyword in STOP_KEYWORDS)
 
 
-def _broadcast_user_message(message: ChannelInboundMessage) -> None:
-    emit_event(
-        "event.conversation.user_message",
-        {
-            "session_id": message.session_id or DEFAULT_SESSION_ID,
-            "channel": message.channel,
-            "sender_id": message.sender_id,
-            "sender_name": message.sender_name,
-            "message": message.text,
-        },
-    )
-
-
-def _broadcast_agent_message(session_id: str, chunk: str) -> None:
-    payload = str(chunk or "")
-    if not payload.strip():
-        return
-    emit_event(
-        "event.agent.message",
-        {
-            "session_id": session_id or DEFAULT_SESSION_ID,
-            "message": {"role": "assistant", "message": payload},
-        },
-    )
-
-
-def _broadcast_agent_status(
-    session_id: str,
-    phase: str,
-    detail: str = "",
-    tool_call_id: str = "",
-) -> None:
-    payload = {
-        "session_id": session_id or DEFAULT_SESSION_ID,
-        "run_id": session_id or DEFAULT_SESSION_ID,
-        "source": "agent",
-        "phase": phase,
-        "detail": detail,
-    }
-    if tool_call_id:
-        payload["tool_call_id"] = tool_call_id
-    emit_event("event.run.status", payload)
-
-
 async def handle_inbound_message(message: ChannelInboundMessage) -> None:
     session_id = resolve_channel_session_id(message.session_id)
     message.session_id = session_id
@@ -163,7 +107,6 @@ async def handle_inbound_message(message: ChannelInboundMessage) -> None:
         await message.reply.send_error("暂不支持该消息类型，请发送文本指令。")
         return
 
-    _broadcast_user_message(message)
 
     if _is_stop_command(text):
         stop_result = stop_session_work(session_id)
@@ -177,70 +120,4 @@ async def handle_inbound_message(message: ChannelInboundMessage) -> None:
         await message.reply.send_text(describe_session_activity(session_id))
         return
 
-    outbound_tasks: list[asyncio.Task[Any]] = []
-    sent_model_turns = False
-    tool_call_id = f"tool_{uuid4().hex}"
-
-    _broadcast_agent_status(session_id, "started", "thinking", tool_call_id=tool_call_id)
-
-    def _queue_send(coro: Any) -> None:
-        outbound_tasks.append(asyncio.create_task(coro))
-
-    def stream_callback(chunk: str) -> None:
-        nonlocal sent_model_turns
-        raw_chunk = str(chunk or "")
-        if not raw_chunk.strip():
-            return
-        _broadcast_agent_message(session_id, raw_chunk)
-
-    def model_turn_callback(content: str) -> None:
-        nonlocal sent_model_turns
-        text = str(content or "")
-        if not text.strip():
-            return
-        sent_model_turns = True
-        _queue_send(message.reply.send_text(text))
-
-    def status_callback(
-        status_type: str,
-        detail: str = "",
-        meta: dict[str, Any] | None = None,
-    ) -> None:
-        if status_type == "generating":
-            _broadcast_agent_status(session_id, "running", "generating", tool_call_id=tool_call_id)
-            return
-        if status_type == "completed":
-            _broadcast_agent_status(session_id, "completed", detail or "completed", tool_call_id=tool_call_id)
-            return
-        if status_type == "cancelled":
-            _broadcast_agent_status(session_id, "cancelled", detail or "cancelled", tool_call_id=tool_call_id)
-            return
-        if status_type in {"error", "on_tool_error"}:
-            _broadcast_agent_status(session_id, "error", detail or "error", tool_call_id=tool_call_id)
-            return
-        if status_type != "on_tool_start":
-            return
-        tool_name = (detail or "").strip()
-        if not tool_name:
-            return
-        _queue_send(message.reply.send_tool_start(tool_name))
-
-    try:
-        response_text = await whimbox_agent.query_agent(
-            text,
-            thread_id=session_id,
-            stream_callback=stream_callback,
-            status_callback=status_callback,
-            model_turn_callback=model_turn_callback,
-        )
-        if not sent_model_turns:
-            final_text = str(response_text or "").strip()
-            if final_text:
-                _broadcast_agent_message(session_id, final_text)
-                await message.reply.send_text(final_text)
-    except Exception as exc:  # noqa: BLE001
-        _broadcast_agent_status(session_id, "error", "error", tool_call_id=tool_call_id)
-        await message.reply.send_error(f"处理微信消息失败：{exc}")
-    finally:
-        if outbound_tasks:
-            await asyncio.gather(*outbound_tasks, return_exceptions=True)
+    await message.reply.send_text("内置 AI 对话已移除。请在奇想盒中启动任务，或发送“停止”结束当前任务。")

@@ -1,0 +1,173 @@
+import json
+import sys
+import tempfile
+import unittest
+from contextlib import contextmanager
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from whimbox import dashboard
+
+
+@contextmanager
+def local_db():
+    with tempfile.TemporaryDirectory() as tmp, patch.dict(sys.modules, {
+        "whimbox.common.path_lib": SimpleNamespace(CONFIG_PATH=tmp)
+    }):
+        yield
+
+
+class DashboardTests(unittest.TestCase):
+    def test_zero_is_distinct_from_missing(self):
+        payload = {"flag": 0, "info_from_gm": {"role_id": "123456789", "energy": 0, "cloth_num": 42},
+                   "info_from_self": {"magic_ball_list": [
+                       {"magic_ball_id": 123, "magic_ball_color": 1},
+                       {"magic_ball_id": "123", "magic_ball_color": 1},
+                       {"magic_ball_id": 123, "magic_ball_color": 0}]}}
+        snap = dashboard.journal_snapshot(payload, {"role_name": "test"})
+        self.assertEqual((snap["energy"], snap["sparkles"], snap["clothes"]), (0, 2, 42))
+        self.assertIsNone(snap["wishes"])
+        self.assertNotIn("magic_ball_list", json.dumps(snap))
+
+    def test_sync_distinguishes_auth_from_transient_failures(self):
+        from unittest.mock import MagicMock
+
+        def reply(data, status=200):
+            r = MagicMock()
+            r.__enter__.return_value = r
+            r.status_code = status
+            r.iter_content.return_value = [json.dumps(data).encode()]
+            return r
+
+        for responses, expired in [
+            ([reply({}, 401)], True),
+            ([reply({"code": 17, "info": "token已失效"})], True),
+            ([reply({"code": 0}), reply({"code": 17, "info": "未登录"})], True),
+            ([reply({}, 503)], False),
+            ([reply({"code": 17, "info": "服务器繁忙"})], False),
+        ]:
+            with self.subTest(expired=expired), patch("requests.post", side_effect=responses):
+                with self.assertRaises(ValueError) as caught:
+                    dashboard.sync_journal('{"token":"' + 'a' * 40 + '"}', '"12345"')
+                self.assertEqual(isinstance(caught.exception, dashboard.JournalAuthExpired), expired)
+
+    def test_daily_projection_at_reset_and_energy_cap(self):
+        reset = 86400 * 20000 - 4 * 3600  # 04:00 UTC+8
+        base = {"asOf": reset - 300, "energy": 128, "wishes": 500, "digFinishes": [reset + 1]}
+        self.assertEqual(dashboard._daily_display(base, reset-1)["wishes"], 500)
+        result = dashboard._daily_display(base, reset)
+        self.assertEqual((result["energy"], result["wishes"], result["digStatus"]), (129, 0, "努力挖掘中！"))
+        self.assertEqual(dashboard._daily_display(base, reset + 86400)["energy"], 350)
+        self.assertEqual(dashboard._daily_display(base, reset + 1)["digStatus"], "挖掘已完成")
+        self.assertEqual(base["energy"], 128)
+
+    def test_account_card_and_dig_slots(self):
+        p = {"flag": 0, "info_from_gm": {"role_id": "123456789", "dispatch": [
+             {"text": "布布果"}, {"text": "占位符"}, {"text": ""}, {"text": "闪光粒子"}, {"text": "满满果"}]}, "info_from_self": {}}
+        role = {"uid": 123456789, "nickname": "暖暖", "avatar": "//example.test/avatar.png"}
+        snap = dashboard.journal_snapshot(p, role)
+        self.assertEqual((snap["name"], snap["avatar"], snap["dig"]), ("暖暖", "https://example.test/avatar.png", 2))
+        self.assertIsNone(dashboard.journal_snapshot(p, {**role, "uid": 987654321})["avatar"])
+
+    def test_sparkle_parts_are_matched_by_item_and_color(self):
+        cats = {"magic_ball_color_list": [{"flag": 7, "color_type": "蓝色"}],
+                "magic_ball_item_list": [{"flag": i, "suit_flag": 1, "position_type": i,
+                    "color_icons": [{"flag": 7, "url": ""}]} for i in (1, 3)],
+                "magic_ball_suit_list": [{"flag": 1, "name": [{"lang": "zh-cn", "text": "套装"}]}]}
+        row = dashboard.suit_matrix(cats, [{"magic_ball_id": "3", "magic_ball_color": 7}])[0]["rows"][0]
+        self.assertEqual([c and c["owned"] for c in row["parts"]], [False, None, True])
+
+    def test_logout_keeps_task_history_and_other_accounts(self):
+        with local_db():
+            with dashboard._database() as db:
+                for uid in ("123456789", "987654321"):
+                    db.execute("INSERT INTO roles VALUES (?,?)", (uid, json.dumps({"uid": uid})))
+                    db.execute("INSERT INTO sparkle_details VALUES (?,?)", (uid, "[1]"))
+            dashboard.completed("123456789", "挖掘")
+            dashboard.forget_role("123456789")
+            self.assertEqual(dashboard.sparkle_details("123456789"), [])
+            self.assertEqual(dashboard.sparkle_details("987654321"), [1])
+            self.assertEqual(dashboard.overview()["roles"], [{"uid": "987654321"}])
+            self.assertIn("123456789", dashboard.overview()["completed"])
+
+    def test_invalid_or_unsynced_role_never_becomes_empty_profile(self):
+        for data in ({}, {"flag": 1, "info_from_gm": {"role_id": "123456789"}, "info_from_self": {}},
+                     {"flag": 0, "info_from_gm": {}, "info_from_self": {}}):
+            with self.assertRaises(ValueError):
+                dashboard.journal_snapshot(data, {})
+
+    def test_sync_keeps_multiple_roles_without_storing_credentials(self):
+        from unittest.mock import MagicMock
+        def response(payload):
+            res = MagicMock()
+            res.__enter__.return_value = res
+            res.status_code = 200
+            res.iter_content.return_value = [json.dumps(payload).encode()]
+            return res
+        flags = [response({"data": {"role": {"role_name": "A"}}}),
+                 response({"flag": 0, "info_from_gm": {"role_id": "123456789"}, "info_from_self": {}}),
+                 response({"data": {"role": {"role_name": "B"}}}),
+                 response({"flag": 0, "info_from_gm": {"role_id": "987654321"}, "info_from_self": {}})]
+        with local_db(), patch("requests.post", side_effect=flags):
+            for _ in range(2):
+                dashboard.sync_journal('{"token":"' + 'a' * 40 + '"}', '"12345"')
+            rows = dashboard.overview()["roles"]
+            self.assertEqual([(r["uid"], r["name"]) for r in rows], [("123456789", "A"), ("987654321","B")])
+            self.assertNotIn('a' * 40, json.dumps(rows))
+
+    def test_overseas_sync_uses_its_own_api_catalog_and_account_key(self):
+        from unittest.mock import MagicMock
+        uid = "123456789"
+        hosts = []
+        def reply(url, json=None, **kwargs):
+            hosts.append((url, json["client_id"]))
+            r = MagicMock()
+            r.__enter__.return_value = r
+            r.status_code = 200
+            if url.endswith("suit/list"):
+                r.json.return_value = {"data": {
+                    "magic_ball_suit_list": [{"flag": 1, "name": "A"}],
+                    "magic_ball_item_list": [{"suit_flag": 1, "flag": 2, "position_type": 1,
+                                             "color_icons": [{"flag": 3}]}],
+                    "magic_ball_color_list": [{"flag": 3, "color_type": "蓝色"}]}}
+            else:
+                data = ({"data": {"role": {"uid": uid, "zone_id": "6"}}} if url.endswith("info/get")
+                        else {"flag": 0, "info_from_gm": {"role_id": uid}, "info_from_self": {"magic_ball_list": []}})
+                from json import dumps
+                r.iter_content.return_value = [dumps(data).encode()]
+            return r
+        with local_db(), patch("requests.post", side_effect=reply), patch.object(dashboard, "_catalog", {}):
+            for region, host, cid, key in [
+                ("cn", "myl-api.nuanpaper.com", 1106, uid),
+                ("oversea", "pearpal-api.infoldgames.com", 1116, "oversea:" + uid),
+            ]:
+                result = dashboard.sync_journal('{"token":"' + 'a' * 40 + '"}', '"12345"', key, region)
+                self.assertEqual(result["uid"], key)
+                self.assertEqual(len(hosts), 3)
+                self.assertTrue(all(url.startswith("https://" + host + "/") and client_id == cid
+                                    for url, client_id in hosts))
+                hosts.clear()
+            self.assertEqual(len(dashboard.overview()["roles"]), 2)
+            dashboard.forget_role("oversea:" + uid)
+            self.assertTrue(dashboard.sparkle_details(uid))
+
+    def test_failed_steps_visible_until_completed_for_same_account(self):
+        with local_db():
+            for account in ("123456789", "local:未识别账号"):
+                dashboard.record_step(account, "领取商城奖励", "failed")
+            dashboard.record_step("123456789", "开启化万相", "success")
+            state = dashboard.overview()
+            self.assertEqual(state["failed"]["123456789"], ["领取商城奖励"])
+            self.assertEqual(state["completed"]["123456789"], ["开启化万相"])
+            dashboard.record_step("123456789", "领取商城奖励", "success")
+            self.assertEqual(dashboard.overview()["failed"], {"local:未识别账号": ["领取商城奖励"]})
+
+    def test_records_survive_reopen_and_deduplicate_per_date_and_account(self):
+        with local_db():
+            self.assertTrue(dashboard.completed("123456789", "美鸭梨挖掘"))
+            self.assertFalse(dashboard.completed("123456789", "美鸭梨挖掘"))
+            dashboard.completed("local:未识别账号", "家园日常")
+            with dashboard._database() as db:
+                db.execute("INSERT INTO completed VALUES ('2001-01-01','123456789','旧任务')")
+            self.assertEqual(dashboard.overview()["completed"],
+                             {"123456789": ["美鸭梨挖掘"], "local:未识别账号": ["家园日常"]})

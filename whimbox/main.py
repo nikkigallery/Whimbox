@@ -39,35 +39,12 @@ def run_whimbox():
     _prepare()
 
     from whimbox.plugin_runtime import init_plugins
-    from whimbox.agent import whimbox_agent
     from whimbox.rpc_server import start_rpc_server
 
-    asyncio.run(_run_whimbox_services(init_plugins, whimbox_agent, start_rpc_server))
-
-
-async def _run_whimbox_services(init_plugins, whimbox_agent, start_rpc_server):
     logger.info("加载插件……")
     init_plugins()
+    asyncio.run(start_rpc_server())
 
-    def _run_agent_start():
-        asyncio.run(whimbox_agent.start())
-
-    async def _start_agent_background():
-        logger.info("启动agent……")
-        try:
-            await asyncio.to_thread(_run_agent_start)
-        except Exception as exc:
-            logger.error(f"agent后台初始化失败: {exc}")
-            raise
-
-    agent_task = asyncio.create_task(_start_agent_background())
-    logger.info("启动rpc服务器……")
-    try:
-        await start_rpc_server()
-    finally:
-        if not agent_task.done():
-            agent_task.cancel()
-            await asyncio.gather(agent_task, return_exceptions=True)
 
 def run_one_dragon():
     _prepare()

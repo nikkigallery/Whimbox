@@ -1,9 +1,7 @@
 import asyncio
 import json
 import time
-from collections import deque
 from typing import Any, Dict, Optional, Set
-from uuid import uuid4
 
 import websockets
 from pynput import keyboard
@@ -12,7 +10,6 @@ from whimbox.common.cvars import RPC_CONFIG, has_foreground_task, toggle_task_pa
 from whimbox.common.logger import logger
 from whimbox.common.scripts_watcher import scripts_watcher
 from whimbox.config.config import global_config
-from whimbox.agent import whimbox_agent
 from whimbox.event_bus import set_notifier
 from whimbox.plugin_runtime import get_registry, init_plugins, get_loaded_plugins, get_plugins_version
 from whimbox.rpc_method_groups import (
@@ -23,7 +20,6 @@ from whimbox.rpc_method_groups import (
     handle_script_method,
     handle_weixin_method,
 )
-from whimbox.agent_workspace.session import compose_user_content, has_content
 from whimbox.session_manager import session_manager
 from whimbox.task_manager import task_manager
 from whimbox.weixin_service import weixin_service
@@ -36,11 +32,7 @@ _overlay_hotkey_listener: Optional[keyboard.Listener] = None
 _last_overlay_hotkey_ts = 0.0
 _last_pause_hotkey_ts = 0.0
 _pause_hotkey_down = False
-_agent_stopping_sessions: Set[str] = set()
 _task_stopping_run_ids: Set[str] = set()
-_agent_active_tool_call_ids: Dict[str, str] = {}
-_agent_pending_tool_call_ids: Dict[str, deque[str]] = {}
-_agent_tool_metadata: Dict[str, Dict[str, str]] = {}
 _one_dragon_auto_start_scheduled = False
 
 
@@ -85,13 +77,6 @@ def _notify(method: str, params: Dict[str, Any]) -> None:
 
 
 def notify_event(method: str, params: Dict[str, Any]) -> None:
-    if method == "event.run.log" and isinstance(params, dict):
-        source = params.get("source")
-        session_id = str(params.get("session_id") or "default")
-        if source == "task" and not params.get("tool_call_id"):
-            tool_call_id = _resolve_agent_tool_call_id(session_id, activate_pending=True)
-            if tool_call_id:
-                params = {**params, "tool_call_id": tool_call_id}
     _notify(method, params)
 
 
@@ -156,99 +141,6 @@ def _notify_run_log(
     _notify("event.run.log", payload)
 
 
-def _bind_agent_tool_call_id(
-    session_id: str,
-    tool_meta: Optional[Dict[str, Any]] = None,
-) -> str:
-    sid = session_id or "default"
-    tool_call_id = f"tool_{uuid4().hex}"
-    queue = _agent_pending_tool_call_ids.get(sid)
-    if queue is None:
-        queue = deque()
-        _agent_pending_tool_call_ids[sid] = queue
-    queue.append(tool_call_id)
-    resolved_meta = tool_meta if isinstance(tool_meta, dict) else {}
-    _agent_tool_metadata[tool_call_id] = {
-        "tool_id": str(resolved_meta.get("tool_id") or ""),
-        "ui_behavior": str(resolved_meta.get("ui_behavior") or "silent"),
-    }
-    return tool_call_id
-
-
-def _get_agent_tool_metadata(tool_call_id: str) -> Dict[str, str]:
-    return _agent_tool_metadata.get(tool_call_id, {})
-
-
-def _resolve_agent_tool_call_id(session_id: str, *, activate_pending: bool = False) -> str:
-    sid = session_id or "default"
-    active = _agent_active_tool_call_ids.get(sid, "")
-    if active:
-        return active
-    if not activate_pending:
-        return ""
-    queue = _agent_pending_tool_call_ids.get(sid)
-    if queue:
-        active = queue[0]
-        _agent_active_tool_call_ids[sid] = active
-        return active
-    return ""
-
-
-def _complete_agent_tool_call_id(session_id: str) -> str:
-    sid = session_id or "default"
-    tool_call_id = _resolve_agent_tool_call_id(sid, activate_pending=True)
-    _agent_active_tool_call_ids.pop(sid, None)
-    queue = _agent_pending_tool_call_ids.get(sid)
-    if queue:
-        if tool_call_id and queue and queue[0] == tool_call_id:
-            queue.popleft()
-        elif tool_call_id and tool_call_id in queue:
-            queue.remove(tool_call_id)
-        if not queue:
-            _agent_pending_tool_call_ids.pop(sid, None)
-    if tool_call_id:
-        _agent_tool_metadata.pop(tool_call_id, None)
-    return tool_call_id
-
-
-def _clear_agent_tool_call_id(session_id: str) -> None:
-    sid = session_id or "default"
-    active = _agent_active_tool_call_ids.pop(sid, None)
-    pending = _agent_pending_tool_call_ids.pop(sid, None)
-    if active:
-        _agent_tool_metadata.pop(active, None)
-    if pending:
-        for tool_call_id in pending:
-            _agent_tool_metadata.pop(tool_call_id, None)
-
-
-def _emit_agent_stopping(session_id: str, *, detail: str = "manual_stop") -> None:
-    sid = session_id or "default"
-    if sid in _agent_stopping_sessions:
-        return
-    _agent_stopping_sessions.add(sid)
-    tool_call_id = _resolve_agent_tool_call_id(sid)
-    tool_meta = _get_agent_tool_metadata(tool_call_id)
-    _notify_run_status(
-        session_id=sid,
-        run_id=sid,
-        source="agent",
-        phase="stopping",
-        detail=detail,
-        tool_id=tool_meta.get("tool_id", ""),
-        tool_call_id=tool_call_id,
-        ui_behavior=tool_meta.get("ui_behavior", "silent"),
-    )
-    _notify_run_log(
-        session_id=sid,
-        run_id=sid,
-        source="agent",
-        message="⏳ 停止任务中，请稍等...",
-        raw_message="停止任务中，请稍等...",
-        tool_call_id=tool_call_id,
-    )
-
-
 def _emit_task_stopping(task_info: Dict[str, Any], *, detail: str = "manual_stop") -> None:
     run_id = str(task_info.get("task_id") or "")
     if run_id and run_id in _task_stopping_run_ids:
@@ -278,14 +170,6 @@ def _emit_task_stopping(task_info: Dict[str, Any], *, detail: str = "manual_stop
 
 def _request_global_stop(*, detail: str) -> bool:
     stopped_any = False
-
-    for item in whimbox_agent.request_stop_all():
-        sid = str(item.get("session_id") or "default")
-        tool_running = bool(item.get("tool_running"))
-        if not tool_running:
-            continue
-        _emit_agent_stopping(sid, detail=detail)
-        stopped_any = True
 
     for task_info in task_manager.stop_all():
         _emit_task_stopping(task_info, detail=detail)
@@ -377,13 +261,6 @@ def _start_overlay_hotkey_listener() -> None:
             if has_foreground_task():
                 _request_global_stop(detail="hotkey_stop")
 
-            _notify(
-                "event.overlay.show",
-                {
-                    "reason": "hotkey",
-                    "hotkey": configured,
-                },
-            )
         except Exception as exc:  # noqa: BLE001
             logger.debug(f"overlay hotkey listener error: {exc}")
 
@@ -666,194 +543,23 @@ def _error_response(
 
 
 async def _dispatch(method: str, params: Dict[str, Any]) -> Any:
-    if method == "agent.status":
-        return whimbox_agent.get_status()
-
-    if method == "agent.send_message":
-        session_id = params.get("session_id", "default")
-        message = params.get("message", "")
-        attachments = params.get("attachments", []) or []
-        user_content = compose_user_content(message, attachments if isinstance(attachments, list) else [])
-        if not has_content(user_content):
-            raise ValueError("message is required")
-        agent_ready, _, err_msg = whimbox_agent.is_ready()
-        if not agent_ready:
-            return {"message": err_msg or "Agent not ready"}
-
-        def stream_callback(chunk: str) -> None:
-            _notify(
-                "event.agent.message",
-                {
-                    "session_id": session_id,
-                    "message": {"role": "assistant", "message": chunk},
-                },
-            )
-
-        def status_callback(status_type: str, detail: str = "", meta: Optional[Dict[str, Any]] = None) -> None:
-            logger.info(f"Agent status: {status_type}, {detail}")
-            if status_type == "thinking":
-                _notify_run_status(
-                    session_id=session_id,
-                    run_id=session_id,
-                    source="agent",
-                    phase="started",
-                    detail="thinking",
-                )
-            elif status_type == "generating":
-                _notify_run_status(
-                    session_id=session_id,
-                    run_id=session_id,
-                    source="agent",
-                    phase="running",
-                    detail="generating",
-                )
-            elif status_type == "completed":
-                tool_call_id = _resolve_agent_tool_call_id(session_id)
-                _notify_run_status(
-                    session_id=session_id,
-                    run_id=session_id,
-                    source="agent",
-                    phase="completed",
-                    detail=detail or "completed",
-                    tool_call_id=tool_call_id,
-                )
-                _agent_stopping_sessions.discard(session_id)
-                _clear_agent_tool_call_id(session_id)
-            elif status_type == "cancelled":
-                tool_call_id = _resolve_agent_tool_call_id(session_id)
-                _notify_run_status(
-                    session_id=session_id,
-                    run_id=session_id,
-                    source="agent",
-                    phase="cancelled",
-                    detail=detail or "cancelled",
-                    tool_call_id=tool_call_id,
-                )
-                _agent_stopping_sessions.discard(session_id)
-                _clear_agent_tool_call_id(session_id)
-            elif status_type == "on_tool_start":
-                tool_meta = meta if isinstance(meta, dict) else {}
-                tool_call_id = _bind_agent_tool_call_id(session_id, tool_meta)
-                _notify_run_status(
-                    session_id=session_id,
-                    run_id=session_id,
-                    source="agent",
-                    phase="started",
-                    detail=detail,
-                    tool_id=str(tool_meta.get("tool_id") or ""),
-                    tool_call_id=tool_call_id,
-                    ui_behavior=str(tool_meta.get("ui_behavior") or "silent"),
-                )
-            elif status_type == "on_tool_stopping":
-                tool_call_id = _resolve_agent_tool_call_id(session_id, activate_pending=True)
-                tool_meta = _get_agent_tool_metadata(tool_call_id)
-                _notify_run_status(
-                    session_id=session_id,
-                    run_id=session_id,
-                    source="agent",
-                    phase="stopping",
-                    detail=detail,
-                    tool_id=tool_meta.get("tool_id", ""),
-                    tool_call_id=tool_call_id,
-                    ui_behavior=tool_meta.get("ui_behavior", "silent"),
-                )
-            elif status_type == "on_tool_end":
-                tool_call_id = _resolve_agent_tool_call_id(session_id, activate_pending=True)
-                tool_meta = _get_agent_tool_metadata(tool_call_id)
-                output = meta.get("output") if isinstance(meta, dict) else None
-                result_status = ""
-                result_message = ""
-                output_content = getattr(output, "content", "")
-                if isinstance(output_content, str) and output_content.strip():
-                    try:
-                        output_json = json.loads(output_content)
-                    except Exception:  # noqa: BLE001
-                        output_json = {}
-                    if isinstance(output_json, dict):
-                        result_status = str(output_json.get("status") or "").lower()
-                        result_message = str(output_json.get("message") or "").strip()
-                if result_status in {"failed", "error"}:
-                    phase = "error"
-                    level = "error"
-                    message = f"❌ 任务失败：{result_message}" if result_message else "❌ 任务失败"
-                    raw_message = result_message or "任务失败"
-                elif result_status == "stop" or session_id in _agent_stopping_sessions:
-                    phase = "cancelled"
-                    level = "info"
-                    message = f"🛑 任务已停止：{result_message}" if result_message else "🛑 任务已停止"
-                    raw_message = result_message or "任务已停止"
-                else:
-                    phase = "completed"
-                    level = "info"
-                    message = f"✅ 任务已完成：{result_message}" if result_message else "✅ 任务已完成"
-                    raw_message = result_message or "任务已完成"
-                _notify_run_log(
-                    session_id=session_id,
-                    run_id=session_id,
-                    source="agent",
-                    message=message,
-                    raw_message=raw_message,
-                    tool_call_id=tool_call_id,
-                    level=level,
-                    type_="finalize_ai_message",
-                )
-                _notify_run_status(
-                    session_id=session_id,
-                    run_id=session_id,
-                    source="agent",
-                    phase=phase,
-                    detail=detail,
-                    tool_id=tool_meta.get("tool_id", ""),
-                    tool_call_id=tool_call_id,
-                    ui_behavior=tool_meta.get("ui_behavior", "silent"),
-                )
-                _agent_stopping_sessions.discard(session_id)
-                _complete_agent_tool_call_id(session_id)
-            elif status_type in {"on_tool_error", "error"}:
-                tool_call_id = _resolve_agent_tool_call_id(session_id, activate_pending=True)
-                tool_meta = _get_agent_tool_metadata(tool_call_id)
-                error_message = ""
-                if isinstance(meta, dict):
-                    error_message = str(meta.get("error") or "").strip()
-                _notify_run_log(
-                    session_id=session_id,
-                    run_id=session_id,
-                    source="agent",
-                    message=f"❌ 任务失败：{error_message}" if error_message else "❌ 任务失败",
-                    raw_message=error_message or "任务失败",
-                    tool_call_id=tool_call_id,
-                    level="error",
-                    type_="finalize_ai_message",
-                )
-                _notify_run_status(
-                    session_id=session_id,
-                    run_id=session_id,
-                    source="agent",
-                    phase="error",
-                    detail=detail,
-                    tool_id=tool_meta.get("tool_id", ""),
-                    tool_call_id=tool_call_id,
-                    ui_behavior=tool_meta.get("ui_behavior", "silent"),
-                )
-                _agent_stopping_sessions.discard(session_id)
-                _complete_agent_tool_call_id(session_id)
-
-        response_text = await whimbox_agent.query_agent(
-            user_content,
-            thread_id=session_id,
-            stream_callback=stream_callback,
-            status_callback=status_callback,
-        )
-        return {"message": response_text}
-
-    if method == "agent.stop":
-        session_id = params.get("session_id", "default")
-        stop_result = whimbox_agent.request_stop(session_id)
-        if not stop_result.get("ok"):
-            return {"ok": False, "tool_running": bool(stop_result.get("tool_running"))}
-        if stop_result.get("tool_running"):
-            _emit_agent_stopping(session_id, detail="manual_stop")
-        return {"ok": True, "tool_running": bool(stop_result.get("tool_running"))}
+    if method == "dashboard.get":
+        from whimbox.dashboard import overview
+        data = await asyncio.to_thread(overview)
+        return {**data, "busy": task_manager.has_active() or has_foreground_task()}
+    if method in ("dashboard.sparkles", "dashboard.logout"):
+        from whimbox.dashboard import sparkle_details, forget_role
+        return await asyncio.to_thread(sparkle_details if method == "dashboard.sparkles" else forget_role, str(params.get("uid", "")))
+    if method in ("dashboard.sync", "dashboard.sync_oversea"):
+        from whimbox.dashboard import sync_journal
+        try:
+            return await asyncio.to_thread(sync_journal, params.get("momo_token"), params.get("momo_nid"), params.get("expected_uid"),
+                                           "oversea" if method == "dashboard.sync_oversea" else "cn")
+        except ValueError:
+            raise
+        except Exception:
+            # Do not pass credentials through the generic RPC traceback logger.
+            raise ValueError("手账同步失败，请确认登录及游戏同步状态后重试") from None
 
     if method == "session.create":
         name = params.get("name", "")
@@ -927,6 +633,8 @@ async def _dispatch(method: str, params: Dict[str, Any]) -> Any:
             raise ValueError("session_id is required")
         if not tool_id:
             raise ValueError("tool_id is required")
+        if tool_id == "nikki.all_in_one" and (task_manager.has_active() or has_foreground_task()):
+            raise ValueError("请先结束当前任务，再启动一条龙")
         return _start_registered_task(
             session_id=session_id,
             tool_id=tool_id,
@@ -950,7 +658,6 @@ async def _dispatch(method: str, params: Dict[str, Any]) -> Any:
 
     if method == "plugin.reload":
         init_plugins(force_reload=True)
-        whimbox_agent.reload_tools()
         return {
             "version": get_plugins_version(),
             "plugins": get_loaded_plugins(),
@@ -1023,7 +730,10 @@ async def _handle_message(message: str) -> Optional[Dict[str, Any]]:
         result = await _dispatch(method, params if isinstance(params, dict) else {})
         return _result_response(request_id, result)
     except ValueError as exc:
-        return _error_response(request_id, -32602, "Invalid params", {"detail": str(exc)})
+        data = {"detail": str(exc)}
+        if reason := getattr(exc, "rpc_reason", None):
+            data["reason"] = reason
+        return _error_response(request_id, -32602, "Invalid params", data)
     except NotImplementedError as exc:
         return _error_response(request_id, -32601, "Method not found", {"detail": str(exc)})
     except Exception as exc:  # noqa: BLE001
