@@ -25,7 +25,8 @@ classifiers = [
 dependencies = [
     "pynput==1.8.1",
     "loguru==0.7.3",
-    "onnxruntime==1.19.0",
+    "onnxruntime-directml==1.19.0; sys_platform == 'win32' and platform_machine == 'AMD64'",
+    "onnxruntime==1.19.0; sys_platform != 'win32' or platform_machine != 'AMD64'",
     "rapidocr==3.4.1",
     "psutil==7.1.0",
     "scipy==1.16.2",

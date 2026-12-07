@@ -30,8 +30,8 @@ class RapidOcr():
         logger.info(f"Creating RapidOCR object")
         pt = time.time()
         config_path = os.path.join(ASSETS_PATH, 'rapidocr.yaml')
-        from rapidocr import RapidOCR
-        self.ocr = RapidOCR(config_path=config_path)
+        from whimbox.api.ocr_engine import OcrEngine
+        self.ocr = OcrEngine(config_path)
         logger.info(f"created RapidOCR. cost {round(time.time() - pt, 2)}")
         self._lock = threading.Lock()
         self._initialized = True

@@ -423,6 +423,7 @@ class AllInOneTask(TaskTemplate):
                 match = re.search(r"UID\s*[:：]?\s*([1-9]\d{7,10})\b", str(text), re.I)
                 if match:
                     self._dashboard_account = match[1]
+                    logger.debug(f'uid:{self._dashboard_account}')
         except Exception as exc:
             logger.debug(f"看板未识别到搭配师编号：{type(exc).__name__}")
 

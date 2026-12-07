@@ -5,8 +5,9 @@ Global:
     use_cls: false
     use_rec: true
 
-    min_height: 30
-    width_height_ratio: 8
+    # No letterboxing: the detector handles even very narrow ROIs itself.
+    min_height: 0
+    width_height_ratio: -1
     max_side_len: 2000
     min_side_len: 30
 
@@ -18,7 +19,7 @@ Global:
 
 EngineConfig:
     onnxruntime:
-        intra_op_num_threads: 1
+        intra_op_num_threads: 4
         inter_op_num_threads: 1
         enable_cpu_mem_arena: false
 
@@ -76,8 +77,8 @@ Det:
     model_path: null
     model_dir: null
 
-    limit_side_len: 736
-    limit_type: min
+    limit_side_len: 960
+    limit_type: max
     std: [ 0.5, 0.5, 0.5 ]
     mean: [ 0.5, 0.5, 0.5 ]
 

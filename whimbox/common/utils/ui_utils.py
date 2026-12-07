@@ -203,6 +203,7 @@ def scroll_find_click(area: Area, target, threshold=0, hsv_limit=None, scale=0, 
         
         elif isinstance(target, str):
             text_box_dict = itt.ocr_and_detect_posi(area, hsv_limit=hsv_limit)
+            print(text_box_dict)
             if str_match_mode == 0:
                 if target in text_box_dict:
                     box = text_box_dict[target]
@@ -256,7 +257,7 @@ def _scroll_area(position, distance, scroll_pos, stop_flag):
         if stop_flag.is_set() or before is None or not before.size:
             return None, False, scroll_pos
         itt.middle_scroll(distance)
-        time.sleep(0.2)
+        itt.wait_until_stable()
         if stop_flag.is_set():
             return None, False, scroll_pos
         after = itt.capture(anchor_posi=position)
