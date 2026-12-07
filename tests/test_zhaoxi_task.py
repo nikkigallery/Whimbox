@@ -159,8 +159,8 @@ class ZhaoxiEnergyAllocationTest(unittest.TestCase):
         with (patch.object(zhaoxi, "ui_control"), patch.object(zhaoxi, "itt"),
               patch.object(zhaoxi, "get_daily_score", return_value=400),
               patch.object(zhaoxi, "get_daily_reward") as reward):
-            self.assertEqual(task.step5(), "step6")
-        reward.assert_not_called()
+            task.step5()
+        reward.assert_called_once_with(zhaoxi.AreaZxxyRewards)
         self.assertEqual(task.update_task_result.call_args.kwargs["status"], STATE_TYPE_FAILED)
 
     def test_preferred_trial_first_then_newest_without_duplicates(self):

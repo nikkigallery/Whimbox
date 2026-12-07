@@ -324,8 +324,6 @@ class ZhaoxiTask(TaskTemplate):
         self.log_to_gui(f"朝夕心愿最终完成度：{score}/500")
         if score != 500:
             self.update_task_result(status=STATE_TYPE_FAILED, message="朝夕心愿未完成")
-            if self.reward_phase == "claim":
-                return "step6"
         else:
             self.update_task_result(message="朝夕心愿已完成")
         ui_control.goto_page(page_zxxy)

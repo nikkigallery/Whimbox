@@ -57,7 +57,7 @@ class AllInOneTaskWeeklyShopTest(unittest.TestCase):
         shop.return_value.task_run.assert_called_once_with()
         self.assertEqual(self.task.default_step_states["step_weekly_shop"], STEP_RESULT_SUCCESS)
 
-    def test_dashboard_receives_failed_shop_and_enabled_abilities(self):
+    def test_dashboard_records_shop_but_not_enabled_abilities(self):
         self.task._track_dashboard = True
         self.task._dashboard_account = "123456789"
         self.task.persistent_abilities = [dragon.ABILITY_NAME_SHAPESHIFTING, dragon.ABILITY_NAME_SNOW]
@@ -74,9 +74,9 @@ class AllInOneTaskWeeklyShopTest(unittest.TestCase):
             fan.return_value.task_run.return_value = snow.return_value.task_run.return_value = TaskResult()
             self.task.step_weekly_shop()
             self.task.step_enable_persistent_abilities()
-        self.assertEqual([c.args for c in record.call_args_list], [
-            ("123456789", "领取商城奖励", "failed"), ("123456789", "开启化万相", "success"),
-            ("123456789", "开启幸福雪未融", "success")])
+        fan.return_value.task_run.assert_called_once_with()
+        snow.return_value.task_run.assert_called_once_with()
+        record.assert_called_once_with("123456789", "领取商城奖励", "failed")
 
     def test_identify_once_after_enter_or_switch_before_daily_steps(self):
         import numpy as np

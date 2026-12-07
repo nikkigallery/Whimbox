@@ -454,11 +454,8 @@ class AllInOneTask(TaskTemplate):
             if not self.need_stop():
                 logger.exception("常驻能力轮盘初始化失败")
                 self.log_to_gui("常驻能力轮盘初始化失败，跳过本步骤", is_error=True)
-                self._record_dashboard_step("开启常驻能力", STEP_RESULT_FAILED)
             return
         if not ready:
-            if not self.need_stop():
-                self._record_dashboard_step("开启常驻能力", STEP_RESULT_FAILED)
             self.log_to_gui(message, is_error=True)
             return
 
@@ -469,7 +466,6 @@ class AllInOneTask(TaskTemplate):
             result = ability_tasks[ability](session_id=self.session_id).task_run()
             if result.status == STATE_TYPE_STOP:
                 return
-            self._record_dashboard_step(f"开启{ability}", STEP_RESULT_SUCCESS if result.status == STATE_TYPE_SUCCESS else STEP_RESULT_FAILED)
 
     @register_step("开始家园日常")
     def step_home_task(self):

@@ -77,6 +77,16 @@ class DashboardTests(unittest.TestCase):
         row = dashboard.suit_matrix(cats, [{"magic_ball_id": "3", "magic_ball_color": 7}])[0]["rows"][0]
         self.assertEqual([c and c["owned"] for c in row["parts"]], [False, None, True])
 
+    def test_overview_hides_legacy_ability_steps(self):
+        with local_db():
+            dashboard.completed("user", "开启化万相")
+            dashboard.record_step("user", "开启常驻能力", "failed")
+            dashboard.record_step("user", "开启幸福雪未融", "failed")
+            dashboard.completed("user", "美鸭梨挖掘")
+            result = dashboard.overview()
+            self.assertEqual(result["completed"], {"user": ["美鸭梨挖掘"]})
+            self.assertEqual(result["failed"], {})
+
     def test_logout_keeps_task_history_and_other_accounts(self):
         with local_db():
             with dashboard._database() as db:
@@ -155,10 +165,10 @@ class DashboardTests(unittest.TestCase):
         with local_db():
             for account in ("123456789", "local:未识别账号"):
                 dashboard.record_step(account, "领取商城奖励", "failed")
-            dashboard.record_step("123456789", "开启化万相", "success")
+            dashboard.record_step("123456789", "美鸭梨挖掘", "success")
             state = dashboard.overview()
             self.assertEqual(state["failed"]["123456789"], ["领取商城奖励"])
-            self.assertEqual(state["completed"]["123456789"], ["开启化万相"])
+            self.assertEqual(state["completed"]["123456789"], ["美鸭梨挖掘"])
             dashboard.record_step("123456789", "领取商城奖励", "success")
             self.assertEqual(dashboard.overview()["failed"], {"local:未识别账号": ["领取商城奖励"]})
 

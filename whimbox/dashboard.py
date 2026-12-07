@@ -79,6 +79,10 @@ def _daily_display(snapshot, now):
     return result
 
 
+# Older versions recorded these setup actions as daily tasks.
+_LEGACY_ABILITY_STEPS = {"开启常驻能力", "开启化万相", "开启幸福雪未融"}
+
+
 def overview():
     today = date.today().isoformat()
     with _database() as db:
@@ -86,12 +90,14 @@ def overview():
         roles = [_daily_display(json.loads(s), now) for s, in db.execute("SELECT snapshot FROM roles ORDER BY uid")]
         history = {}
         for account, label in db.execute("SELECT account,label FROM completed WHERE day=? ORDER BY rowid", (today,)):
-            history.setdefault(account, []).append(label)
+            if label not in _LEGACY_ABILITY_STEPS:
+                history.setdefault(account, []).append(label)
         failed = {}
         for account, label in db.execute("""SELECT account,label FROM failed_steps f WHERE day=?
                 AND NOT EXISTS (SELECT 1 FROM completed c WHERE c.day=f.day AND c.account=f.account AND c.label=f.label)
                 ORDER BY f.rowid""", (today,)):
-            failed.setdefault(account, []).append(label)
+            if label not in _LEGACY_ABILITY_STEPS:
+                failed.setdefault(account, []).append(label)
     return {"day": today, "roles": roles, "completed": history, "failed": failed}
 
 
