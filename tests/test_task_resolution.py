@@ -54,16 +54,19 @@ class TaskResolutionTests(unittest.TestCase):
 
     def test_cold_start_nested_scope_and_stop(self):
         handler = Mock(pid=1)
-        handler.get_handle.side_effect = [None, 5, 5]
+        handler.get_handle.side_effect = [None, 5, 5, 5]
         handler.is_minimized.return_value = False
         restore = Mock()
         with patch.dict(sys.modules, {
             "whimbox.common.handle_lib": Mock(HANDLE_OBJ=handler),
+            "whimbox.ui.ui": Mock(ui_control=Mock(is_valid_page=Mock(return_value=False))),
         }), patch.object(res, "resize_game_window", return_value=restore) as resize:
             with self.assertRaises(InterruptedError), scopes.resolution_session():
                 scopes.prepare_game_resolution()
+                scopes.prepare_game_resolution()  # 有窗口，但还在登录或加载
+                resize.assert_not_called()
                 with scopes.resolution_session():
-                    scopes.prepare_game_resolution()
+                    scopes.prepare_game_resolution(entered_game=True)
                 scopes.prepare_game_resolution()
                 restore.assert_not_called()
                 raise InterruptedError

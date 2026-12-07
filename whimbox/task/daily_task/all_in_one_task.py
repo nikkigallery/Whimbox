@@ -8,7 +8,7 @@ from whimbox.task.mira_crown_task.mira_crown_task import MiraCrownTask
 from whimbox.task.shop_task.weekly_shop_task import WeeklyShopTask
 from whimbox.task.daily_task.cvar import *
 from whimbox.task.common_task.start_game_task import StartGameTask
-from whimbox.common.task_resolution import resolution_session
+from whimbox.common.task_resolution import has_resolution_session, prepare_game_resolution, resolution_session
 from whimbox.task.common_task.close_game_task import CloseGameTask
 from whimbox.event_bus import emit_event
 from whimbox.task.common_task.change_account_task import ChangeAccountTask
@@ -391,11 +391,6 @@ class AllInOneTask(TaskTemplate):
         start_game_task = StartGameTask(session_id=self.session_id)
         task_result = start_game_task.task_run()
         if task_result.status == STATE_TYPE_SUCCESS:
-            _, width, height = HANDLE_OBJ.check_shape()
-            logger.info(f"当前游戏分辨率：{width}x{height}")
-            if width > 2560 or width < 1920:
-                msg = f"❗当前游戏分辨率：{width}x{height}。推荐使用1920x1080或1920x1200或2560x1440或2560x1600分辨率，窗口模式。如遇到bug，请修改游戏分辨率和显示模式后重试"
-                self.log_to_gui(msg)
             if task_result.message == "已成功进入游戏":
                 self.is_already_in_game = True
         else:
@@ -415,6 +410,17 @@ class AllInOneTask(TaskTemplate):
     def step_identify_uid(self):
         import re
         from whimbox.interaction.interaction_core import itt, ocr
+
+        # 普通登录、已在游戏内和多账号切换都会在进入游戏后汇合于此。
+        if has_resolution_session():
+            prepare_game_resolution(entered_game=True)
+            shape_ok, width, height = HANDLE_OBJ.check_shape()
+            logger.info(f"当前游戏分辨率：{width}x{height}")
+            if not shape_ok:
+                self.update_task_result(STATE_TYPE_FAILED, f"当前游戏分辨率：{width}x{height}，奇想盒只支持16:9或16:10")
+                return STEP_NAME_FINISH
+            if width > 2560 or width < 1920:
+                self.log_to_gui(f"❗当前游戏分辨率：{width}x{height}。推荐使用1920x1080窗口模式。")
 
         self._dashboard_account = "local:" + (self.current_account or "未识别账号")
         try:

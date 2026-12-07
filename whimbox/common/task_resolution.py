@@ -21,7 +21,11 @@ def resolution_session():
             _active.reset(token)
 
 
-def prepare_game_resolution():
+def has_resolution_session():
+    return _active.get() is not None
+
+
+def prepare_game_resolution(*, entered_game=False):
     session = _active.get()
     if session is None:
         return
@@ -32,6 +36,12 @@ def prepare_game_resolution():
         return
     attempted, cleanup = session
     if (hwnd, pid) not in attempted:
+        # A live HWND can still belong to the splash/login screen. Do not consume
+        # the session's one resize attempt until the game has applied its settings.
+        if not entered_game:
+            from whimbox.ui.ui import ui_control
+            if not ui_control.is_valid_page():
+                return
         attempted.add((hwnd, pid))
         try:
             restore = resize_game_window(hwnd, pid)

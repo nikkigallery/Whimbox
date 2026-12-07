@@ -5,7 +5,7 @@ from whimbox.common.path_lib import find_game_launcher_folder
 from whimbox.common.handle_lib import ProcessHandler
 from whimbox.interaction.interaction_core import InteractionBGD
 from whimbox.common.handle_lib import HANDLE_OBJ
-from whimbox.common.task_resolution import prepare_game_resolution
+from whimbox.common.task_resolution import has_resolution_session
 from whimbox.ui.ui import ui_control
 from whimbox.ui.ui_assets import *
 from whimbox.interaction.interaction_core import itt
@@ -109,9 +109,9 @@ class StartGameTask(TaskTemplate):
                 if not HANDLE_OBJ.is_foreground():
                     HANDLE_OBJ.set_foreground()
                 retry_time -= 1
-                prepare_game_resolution()
                 shape_ok, width, height = HANDLE_OBJ.check_shape()
-                if shape_ok:
+                # 自动化任务在进游戏后才调整和检查比例；启动时只等客户区可用。
+                if shape_ok or (has_resolution_session() and width > 0 and height > 0):
                     break
                 else:
                     self.log_to_gui(f"请等待游戏分辨率恢复正常……")
