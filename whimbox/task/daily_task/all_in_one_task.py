@@ -416,7 +416,9 @@ class AllInOneTask(TaskTemplate):
 
     @register_step("识别搭配师编号")
     def step_identify_uid(self):
+        import cv2
         import re
+        from whimbox.dashboard import resolve_game_account
         from whimbox.interaction.interaction_core import itt, ocr
 
         # 普通登录、已在游戏内和多账号切换都会在进入游戏后汇合于此。
@@ -431,17 +433,33 @@ class AllInOneTask(TaskTemplate):
             if width > 2560 or width < 1920:
                 self.log_to_gui(f"❗当前游戏分辨率：{width}x{height}。推荐使用1920x1080窗口模式。")
 
-        self._dashboard_account = "local:" + (self.current_account or "未识别账号")
+        uid = previous = None
         try:
-            frame = itt.capture()
-            if frame is not None and frame.size:
-                text = ocr.get_all_texts(frame[-45:, :260].copy(), mode=1)
-                match = re.search(r"UID\s*[:：]?\s*([1-9]\d{7,10})\b", str(text), re.I)
-                if match:
-                    self._dashboard_account = match[1]
-                    logger.debug(f'uid:{self._dashboard_account}')
+            for attempt in range(5):
+                if attempt:
+                    time.sleep(0.25)
+                frame = itt.capture()
+                if frame is None:
+                    break
+                if not frame.size:
+                    continue
+                roi = cv2.resize(frame[-45:, :260], None, fx=2, fy=2)
+                text = ocr.get_all_texts(roi, mode=1)
+                match = re.search(r"UID[:：]?([1-9][0-9]{8})", "".join(text.split()), re.I)
+                if match and match[1] == previous:
+                    uid = previous
+                    logger.info(f"已识别游戏 UID：{uid}")
+                    break
+                previous = match[1] if match else None
         except Exception as exc:
             logger.debug(f"看板未识别到搭配师编号：{type(exc).__name__}")
+        self._dashboard_account = uid or ("local:" + (self.current_account or "未识别账号"))
+        try:
+            self._dashboard_account = resolve_game_account(self.current_account, uid)
+            if uid and self.current_account:
+                emit_event("event.dashboard.changed", {})
+        except Exception as exc:
+            logger.warning(f"看板账号关联不可用：{type(exc).__name__}")
 
     @register_step("")
     def step_weekly_shop(self):

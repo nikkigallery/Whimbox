@@ -145,43 +145,37 @@ class ChangeAccountTask(TaskTemplate):
             return STEP_NAME_FINISH
 
         logger.info(f"已完成账号列表：{self.finished_account_list}")
-        if len(self.finished_account_list) == 0:
-            if not self.account_list:
-                self.update_task_result(
-                    status=STATE_TYPE_SUCCESS,
-                    message="未识别到可切换账号，一条龙结束",
-                    data={"current_account": "", "no_remaining_account": True},
-                )
-                return STEP_NAME_FINISH
-            scroll_find_click(AreaLoginOCR, "登录", need_scroll=False)
-            self.current_account = self.account_list[0]
-        else:
-            self.current_account = ""
-            cap = itt.capture(anchor_posi = AreaLoginAccountList.position)
-            while not self.need_stop():
-                account_box_dict = self.get_account_box_dict()
-                for key, box in account_box_dict.items():
-                    if key not in self.account_list:
-                        self.account_list.append(key)
-                    if key not in self.finished_account_list:
-                        AreaLoginAccountList.click(target_box=box)
-                        time.sleep(0.5)
-                        scroll_find_click(AreaLoginOCR, "登录", need_scroll=False)
-                        self.current_account = key
-                        break
-                if self.current_account:
+        if not self.account_list:
+            self.update_task_result(
+                status=STATE_TYPE_SUCCESS, message="未识别到可切换账号，一条龙结束",
+                data={"current_account": "", "no_remaining_account": True},
+            )
+            return STEP_NAME_FINISH
+
+        # The initial scan ends at the bottom. Find and click the first login
+        # explicitly; on later switches search down for any unfinished login.
+        first = self.account_list[0] if not self.finished_account_list else None
+        position = AreaLoginAccountList.position
+        cap = itt.capture(anchor_posi=position)
+        self.current_account = ""
+        while not self.need_stop():
+            for key, box in self.get_account_box_dict().items():
+                if key not in self.account_list:
+                    self.account_list.append(key)
+                if key not in self.finished_account_list and (first is None or key == first):
+                    AreaLoginAccountList.click(target_box=box)
+                    time.sleep(0.5)
+                    self.current_account = key
                     break
-                scroll_posi = (AreaLoginAccountList.position.x2, AreaLoginAccountList.position.y2)
-                itt.move_to(scroll_posi, anchor=AreaLoginAccountList.position.anchor)
-                itt.middle_scroll(-15)
-                time.sleep(0.2)
-                # 如果画面不再变化，说明滚到底了
-                new_cap = itt.capture(anchor_posi = AreaLoginAccountList.position)
-                rate = similar_img(cap, new_cap)
-                if rate > 0.99:
-                    break
-                else:
-                    cap = new_cap
+            if self.current_account:
+                break
+            itt.move_to((position.x2, position.y2), anchor=position.anchor)
+            itt.middle_scroll(15 if first else -15)
+            time.sleep(0.2)
+            new_cap = itt.capture(anchor_posi=position)
+            if similar_img(cap, new_cap) > 0.99:
+                break
+            cap = new_cap
 
         logger.info(f"当前账号: {self.current_account}")
         if self.need_stop():
@@ -195,6 +189,9 @@ class ChangeAccountTask(TaskTemplate):
             )
             return STEP_NAME_FINISH
 
+        if not scroll_find_click(AreaLoginOCR, "登录", need_scroll=False):
+            self.update_task_result(status=STATE_TYPE_FAILED, message="未能点击所选账号的登录按钮")
+            return STEP_NAME_FINISH
         self.log_to_gui("账号切换完毕，开始进入游戏")
         task_result = EnterGameTask(session_id=self.session_id).task_run()
         if task_result.status == STATE_TYPE_SUCCESS:

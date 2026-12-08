@@ -14,12 +14,48 @@ def _database():
     from whimbox.common.path_lib import CONFIG_PATH
     with closing(sqlite3.connect(Path(CONFIG_PATH) / "dashboard.sqlite3", timeout=5)) as db, db:
         db.execute("CREATE TABLE IF NOT EXISTS roles(uid TEXT PRIMARY KEY, snapshot TEXT NOT NULL)")
+        db.execute("CREATE TABLE IF NOT EXISTS login_uids(login TEXT PRIMARY KEY, uid TEXT)")
         db.execute("""CREATE TABLE IF NOT EXISTS completed(day TEXT, account TEXT, label TEXT,
                    PRIMARY KEY(day,account,label))""")
         db.execute("CREATE TABLE IF NOT EXISTS sparkle_details(uid TEXT PRIMARY KEY, suits TEXT NOT NULL)")
         db.execute("""CREATE TABLE IF NOT EXISTS failed_steps(day TEXT, account TEXT, label TEXT,
                    PRIMARY KEY(day,account,label))""")
+        if db.execute("PRAGMA user_version").fetchone()[0] == 0:
+            _repair_ocr_uid_suffixes(db)
+            db.execute("PRAGMA user_version = 1")
         yield db
+
+
+def _repair_ocr_uid_suffixes(db):
+    # Only the old HUD reader's 10–11 digit keys, never journal UIDs or local: logins.
+    extra_digits = "length({0}) IN (10,11) AND {0} GLOB '[1-9]*' AND {0} NOT GLOB '*[^0-9]*'"
+    for table in ("completed", "failed_steps"):
+        where = extra_digits.format("account")
+        db.execute(f"""INSERT OR IGNORE INTO {table}(day,account,label)
+                       SELECT day,substr(account,1,9),label FROM {table} WHERE {where}""")
+        db.execute(f"DELETE FROM {table} WHERE {where}")
+    db.execute("UPDATE login_uids SET uid=substr(uid,1,9) WHERE " + extra_digits.format("uid"))
+
+
+def resolve_game_account(login, uid=None):
+    """Bind a selector login to an observed HUD UID; NULL marks an ambiguous login."""
+    pending = "local:" + (login or "未识别账号")
+    if not login or login == "未识别账号":
+        return uid or pending
+    with _database() as db:
+        row = db.execute("SELECT uid FROM login_uids WHERE login=?", (login,)).fetchone()
+        if not uid:
+            return (row and row[0]) or pending
+        if row and row[0] != uid:
+            # Masked login names can collide. Never move previously attributed UID history.
+            db.execute("UPDATE login_uids SET uid=NULL WHERE login=?", (login,))
+            return uid
+        db.execute("INSERT OR IGNORE INTO login_uids VALUES (?,?)", (login, uid))
+        for table in ("completed", "failed_steps"):
+            db.execute(f"""INSERT OR IGNORE INTO {table}(day,account,label)
+                           SELECT day,?,label FROM {table} WHERE account=?""", (uid, pending))
+            db.execute(f"DELETE FROM {table} WHERE account=?", (pending,))
+    return uid
 
 
 def completed(account, label):

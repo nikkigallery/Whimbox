@@ -89,18 +89,40 @@ class AllInOneTaskWeeklyShopTest(unittest.TestCase):
             self.task._rebuild_step_order()
             self.assertEqual(self.task.step_order[:3], ["step_start_game", entry, "step_identify_uid"])
         with (patch.object(itt, "capture", return_value=np.zeros((100, 300, 3))) as capture,
-              patch.object(ocr, "get_all_texts", side_effect=["UID:123456789", ""]) as read,
+              patch.object(ocr, "get_all_texts", side_effect=["", "UID:12345678915", "UID 1234567896"] + ["UID:12345678"] * 5) as read,
+              patch.object(dragon.logger, "info") as info,
+              patch("time.sleep"),
               patch("whimbox.dashboard.record_step", return_value=False) as save):
             self.task._track_dashboard = True
             self.assertEqual(self.task.step_enter_game(), "step_identify_uid")
             self.task.step_identify_uid()
             self.task._record_dashboard_step("A", "success")
             self.task._record_dashboard_step("B", "failed")
-            capture.assert_called_once()
-            read.assert_called_once()
+            self.assertEqual(capture.call_count, 3)
+            self.assertEqual(read.call_count, 3)
             self.assertEqual([call.args[0] for call in save.call_args_list], ["123456789"] * 2)
             self.task.step_identify_uid()
             self.assertEqual(self.task._dashboard_account, "local:未识别账号")
+            info.assert_any_call("已识别游戏 UID：123456789")
+
+    def test_switch_selects_the_login_reported_to_uid_step(self):
+        from whimbox.task.common_task import change_account_task as switch
+        for finished, expected in [([], "first"), (["first"], "second")]:
+            with self.subTest(finished=finished):
+                task = object.__new__(switch.ChangeAccountTask)
+                task.account_list, task.finished_account_list = ["first", "second"], finished
+                task.session_id = "test-session"
+                task.need_stop = Mock(return_value=False)
+                task.log_to_gui = task.update_task_result = Mock()
+                task.get_account_box_dict = Mock(return_value={"second": [2]*4, "first": [1]*4})
+                with (patch.object(switch, "itt"), patch.object(switch, "AreaLoginAccountList") as area,
+                      patch.object(switch, "wait_until_appear_then_click", return_value=True),
+                      patch.object(switch, "scroll_find_click", return_value=True),
+                      patch.object(switch, "EnterGameTask") as enter, patch("time.sleep")):
+                    enter.return_value.task_run.return_value = TaskResult(status=STATE_TYPE_SUCCESS)
+                    task.step_change_account()
+                area.click.assert_called_once_with(target_box=([1]*4 if expected == "first" else [2]*4))
+                self.assertEqual(task.update_task_result.call_args.kwargs["data"]["current_account"], expected)
 
     def test_shop_is_skipped_on_other_days(self):
         for day in (6, 8):

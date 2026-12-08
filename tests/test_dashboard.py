@@ -18,6 +18,48 @@ def local_db():
 
 
 class DashboardTests(unittest.TestCase):
+    def test_old_ocr_suffixes_merge_without_changing_login_names(self):
+        with local_db():
+            with dashboard._database() as db:
+                db.execute("PRAGMA user_version = 0")
+                db.executemany("INSERT INTO completed VALUES ('2026-12-08',?,'任务')",
+                               [("123456789",), ("12345678915",), ("local:12345678915",)])
+                db.execute("INSERT INTO failed_steps VALUES ('2026-12-08','9876543210','家园')")
+                db.execute("INSERT INTO login_uids VALUES ('12345678915','12345678915')")
+            with dashboard._database() as db:
+                self.assertEqual(sorted(db.execute("SELECT account FROM completed")),
+                                 [("123456789",), ("local:12345678915",)])
+                self.assertEqual(db.execute("SELECT account FROM failed_steps").fetchone(), ("987654321",))
+                self.assertEqual(db.execute("SELECT login,uid FROM login_uids").fetchone(), ("12345678915", "123456789"))
+
+    def test_login_history_moves_to_confirmed_uid_across_dates(self):
+        with local_db():
+            uid = "123456789"
+            temp = dashboard.resolve_game_account("login-a")
+            dashboard.record_step(temp, "商城", "failed")
+            dashboard.record_step(uid, "商城", "success")
+            dashboard.record_step(temp, "家园", "success")
+            dashboard.record_step("local:login-b", "挖掘", "failed")
+            with dashboard._database() as db:
+                db.execute("INSERT INTO completed VALUES ('2020-01-01',?,'以前的任务')", (temp,))
+            self.assertEqual(dashboard.resolve_game_account("login-a", uid), uid)
+            self.assertEqual(dashboard.resolve_game_account("login-a"), uid)
+            self.assertEqual(dashboard.resolve_game_account("login-a", uid), uid)
+            self.assertEqual(dashboard.overview()["completed"], {uid: ["商城", "家园"]})
+            self.assertEqual(dashboard.overview()["failed"], {"local:login-b": ["挖掘"]})
+            with dashboard._database() as db:
+                self.assertEqual(db.execute("SELECT account FROM completed WHERE day='2020-01-01'").fetchall(), [(uid,)])
+            self.assertEqual(dashboard.resolve_game_account("login-b", "987654321"), "987654321")
+            self.assertEqual(dashboard.overview()["failed"], {"987654321": ["挖掘"]})
+
+    def test_ambiguous_login_is_not_used_to_guess_uid(self):
+        with local_db():
+            dashboard.resolve_game_account("same", "123456789")
+            self.assertEqual(dashboard.resolve_game_account("same", "987654321"), "987654321")
+            self.assertEqual(dashboard.resolve_game_account("same"), "local:same")
+            self.assertEqual(dashboard.resolve_game_account("", "123456789"), "123456789")
+            self.assertEqual(dashboard.resolve_game_account(""), "local:未识别账号")
+
     def test_zero_is_distinct_from_missing(self):
         payload = {"flag": 0, "info_from_gm": {"role_id": "123456789", "energy": 0, "cloth_num": 42},
                    "info_from_self": {"magic_ball_list": [
