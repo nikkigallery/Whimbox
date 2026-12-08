@@ -19,11 +19,9 @@ from whimbox.rpc_method_groups import (
     handle_config_method,
     handle_map_mask_method,
     handle_script_method,
-    handle_weixin_method,
 )
 from whimbox.session_manager import session_manager
 from whimbox.task_manager import task_manager
-from whimbox.weixin_service import weixin_service
 
 
 _clients: Set[Any] = set()
@@ -709,10 +707,6 @@ async def _dispatch(method: str, params: Dict[str, Any]) -> Any:
     if result is not UNHANDLED:
         return result
 
-    result = await handle_weixin_method(method, params)
-    if result is not UNHANDLED:
-        return result
-
     raise NotImplementedError(f"method not found: {method}")
 
 
@@ -792,7 +786,6 @@ async def start_rpc_server():
     global _loop
     _loop = asyncio.get_running_loop()
     set_notifier(notify_event)
-    asyncio.create_task(weixin_service.auto_restore())
     _start_overlay_hotkey_listener()
     scripts_watcher.start()
     try:

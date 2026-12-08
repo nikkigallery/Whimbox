@@ -16,7 +16,6 @@ from whimbox.config.config import global_config
 from whimbox.config.default_config import DEFAULT_CONFIG
 from whimbox.event_bus import emit_event
 from whimbox.task.background_task import BackgroundFeature, background_manager
-from whimbox.weixin_service import weixin_service
 
 
 UNHANDLED = object()
@@ -327,28 +326,6 @@ def handle_map_mask_method(method: str, params: Dict[str, Any]) -> Any:
         return map_mask_service.set_hide_awarded(
             _coerce_bool(params.get("hide_awarded", True))
         )
-
-    return UNHANDLED
-
-
-async def handle_weixin_method(method: str, params: Dict[str, Any]) -> Any:
-    if method == "weixin.login.start":
-        return await weixin_service.start_login()
-
-    if method == "weixin.login.poll":
-        return await weixin_service.poll_login()
-
-    if method == "weixin.status.get":
-        return weixin_service.get_status()
-
-    if method == "weixin.monitor.start":
-        return await weixin_service.start_monitor()
-
-    if method == "weixin.monitor.stop":
-        return await weixin_service.stop_monitor()
-
-    if method == "weixin.disconnect":
-        return await weixin_service.disconnect()
 
     return UNHANDLED
 
