@@ -23,6 +23,12 @@ classifiers = [
 ]
 
 dependencies = [
+    "websockets==15.0.1",
+    "pydantic==2.11.10",
+    "requests==2.32.5",
+    "numpy==2.2.6",
+    "opencv-python==4.12.0.88",
+    "pillow==11.3.0",
     "pynput==1.8.1",
     "loguru==0.7.3",
     "onnxruntime-directml==1.19.0; sys_platform == 'win32' and platform_machine == 'AMD64'",
@@ -31,10 +37,14 @@ dependencies = [
     "psutil==7.1.0",
     "scipy==1.16.2",
     "watchdog==6.0.0",
+    "pywin32==311; sys_platform == 'win32'",
+    # win10toast imports pkg_resources; keep in sync with the desktop installer.
+    "setuptools==80.9.0; sys_platform == 'win32'",
     "win10toast==0.9; sys_platform == 'win32'",
     "winrt-Windows.Graphics.Capture.Interop==4.0.0; sys_platform == 'win32'",
     "winrt-Windows.Graphics.DirectX.Direct3D11.Interop==4.1.0; sys_platform == 'win32'",
     "winrt-Windows.Graphics.Imaging==4!10.0.28000.2957; sys_platform == 'win32'",
+    # WGC uses SizeInt32 (item.size/frame.content_size) even without importing it by name.
     "winrt-Windows.Graphics==4!10.0.28000.2957.1; sys_platform == 'win32'",
     "winrt-Windows.Graphics.DirectX==4!10.0.28000.2957.1; sys_platform == 'win32'",
     # Cross-platform screen capture (used on macOS)
