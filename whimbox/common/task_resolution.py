@@ -26,7 +26,8 @@ def resolution_session(target=DEFAULT_TARGET):
         yield
         return
     with ExitStack() as cleanup:
-        token = _active.set((target, set(), cleanup))
+        # Window identity -> whether its original placement has a restore callback.
+        token = _active.set((target, {}, cleanup))
         try:
             yield
         finally:
@@ -37,7 +38,7 @@ def has_resolution_session():
     return _active.get() is not None
 
 
-def prepare_game_resolution(*, entered_game=False):
+def prepare_game_resolution(*, entered_game=False, recheck=False):
     session = _active.get()
     if session is None:
         return
@@ -47,7 +48,8 @@ def prepare_game_resolution(*, entered_game=False):
     if not hwnd or not pid or not HANDLE_OBJ.is_alive() or HANDLE_OBJ.is_minimized():
         return
     target, attempted, cleanup = session
-    if (hwnd, pid) not in attempted:
+    key = (hwnd, pid)
+    if recheck or key not in attempted:
         # A live HWND can still belong to the splash/login screen. Do not consume
         # the session's one resize attempt until the game has applied its settings.
         if not entered_game:
@@ -56,9 +58,9 @@ def prepare_game_resolution(*, entered_game=False):
                 return
         try:
             restore = resize_game_window(hwnd, pid, target)
-            if restore:
+            if restore and not attempted.get(key):
                 cleanup.callback(restore)
-            attempted.add((hwnd, pid))
+            attempted[key] = bool(restore) or attempted.get(key, False)
         except ResolutionSafetyError:
             raise
         except Exception as exc:

@@ -81,6 +81,22 @@ class TaskResolutionTests(unittest.TestCase):
             res.resize_game_window(5, 1, scopes.DEFAULT_TARGET)
         self.gui.SetWindowPlacement.assert_called_once()
 
+    def test_relogin_same_window_rechecks_but_restores_only_original_placement(self):
+        handler = Mock(pid=1)
+        handler.get_handle.return_value = 5
+        handler.is_minimized.return_value = False
+        original, second = Mock(), Mock()
+        with patch.dict(sys.modules, {"whimbox.common.handle_lib": Mock(HANDLE_OBJ=handler)}), \
+                patch.object(res, "resize_game_window", side_effect=[None, original, second]) as resize:
+            with scopes.resolution_session():
+                for _ in range(3):
+                    scopes.prepare_game_resolution(entered_game=True, recheck=True)
+                    scopes.prepare_game_resolution()  # nested tasks still skip repeated preparation
+                original.assert_not_called()
+            self.assertEqual(resize.call_count, 3)
+            original.assert_called_once_with()
+            second.assert_not_called()
+
     def test_destroyed_or_replaced_target_is_not_restored(self):
         self.gui.GetClientRect.side_effect = [(0, 0, 2560, 1440)] + [(0, 0, 1920, 1080)] * 4
         restore = res.resize_game_window(5, 1, scopes.DEFAULT_TARGET)

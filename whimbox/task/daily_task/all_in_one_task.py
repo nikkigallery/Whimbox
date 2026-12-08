@@ -421,7 +421,8 @@ class AllInOneTask(TaskTemplate):
 
         # 普通登录、已在游戏内和多账号切换都会在进入游戏后汇合于此。
         if has_resolution_session():
-            prepare_game_resolution(entered_game=True)
+            # Logging in again can reset the client size without replacing its HWND.
+            prepare_game_resolution(entered_game=True, recheck=True)
             shape_ok, width, height = HANDLE_OBJ.check_shape()
             logger.info(f"当前游戏分辨率：{width}x{height}")
             if not shape_ok:
