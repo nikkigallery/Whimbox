@@ -64,7 +64,8 @@ class AllInOneTask(TaskTemplate):
         self._track_dashboard = True
         return super().task_run()
 
-    def __init__(self, session_id):
+    def __init__(self, session_id, defer_finish_actions=None):
+        self.defer_finish_actions = defer_finish_actions
         super().__init__(session_id=session_id, name="all_in_one_task")
         self.is_already_in_game = False
         self.is_in_home = True
@@ -694,15 +695,16 @@ class AllInOneTask(TaskTemplate):
         quit_app = "关闭奇想盒" in self.finish_actions
         shutdown_computer = "关机" in self.finish_actions
         if quit_app or shutdown_computer:
-            emit_event(
-                "event.app.finish_actions",
-                {
-                    "reason": "one_dragon_completed",
-                    "session_id": self.session_id,
-                    "quit_app": quit_app,
-                    "shutdown_computer": shutdown_computer,
-                },
-            )
+            actions = {
+                "reason": "one_dragon_completed",
+                "session_id": self.session_id,
+                "quit_app": quit_app,
+                "shutdown_computer": shutdown_computer,
+            }
+            if self.defer_finish_actions is None:
+                emit_event("event.app.finish_actions", actions)
+            else:
+                self.defer_finish_actions(actions)
 
     def handle_finally(self):
         # 有可能最后一步是关闭游戏，要额外判断一下避免finally时报错

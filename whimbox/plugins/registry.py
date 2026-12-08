@@ -95,6 +95,7 @@ class PluginRegistry:
             return {}
         return {
             "tool_id": spec.tool_id,
+            "name": spec.name,
             "permissions": list(spec.permissions),
             "ui_behavior": spec.ui_behavior,
         }

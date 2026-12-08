@@ -89,7 +89,7 @@ def get_notifier() -> WindowsNotifier:
     return _notifier
 
 
-def send_notification(title: str, message: str, status: str = ""):
+def send_notification(title: str, message: str, status: str = "", *, threaded: bool = True):
     """
     发送 Windows 通知的便捷函数
     
@@ -99,5 +99,5 @@ def send_notification(title: str, message: str, status: str = ""):
         status: 任务状态
     """
     notifier = get_notifier()
-    notifier.send_notification(title, message, status)
+    notifier.send_notification(title, message, status, threaded=threaded)
 

@@ -28,7 +28,7 @@
         },
         "enable_windows_notification": {
             "value": "false",
-            "description": "一条龙完成后发送Windows通知"
+            "description": "任务完成时发送 Windows 通知"
         }
     },
     "BackgroundTask": {

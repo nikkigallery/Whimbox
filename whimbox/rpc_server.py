@@ -8,6 +8,7 @@ from pynput import keyboard
 
 from whimbox.common.cvars import RPC_CONFIG, has_foreground_task, toggle_task_pause
 from whimbox.common.logger import logger
+from whimbox.common.notification import send_notification
 from whimbox.common.scripts_watcher import scripts_watcher
 from whimbox.config.config import global_config
 from whimbox.event_bus import set_notifier
@@ -287,6 +288,7 @@ async def _run_registered_task(
     registry = get_registry()
     tool_meta = registry.get_tool_metadata(tool_id)
     ui_behavior = str(tool_meta.get("ui_behavior") or "silent")
+    finish_actions = {}
     task_manager.set_state(task.task_id, "RUNNING")
     _task_stopping_run_ids.discard(task.task_id)
     _notify_run_status(
@@ -327,6 +329,7 @@ async def _run_registered_task(
                 "invocation_source": "task",
                 "wait_policy": "wait",
                 "on_wait": _emit_waiting,
+                "defer_finish_actions": finish_actions.update,
             },
         )
         result_status = ""
@@ -357,7 +360,7 @@ async def _run_registered_task(
                     "type": "finalize_ai_message",
                 },
             )
-        elif result_status in {"error", "failed"}:
+        elif result_status in {"error", "failed", "busy"}:
             error_msg = str((result or {}).get("message") or "Task failed")
             task_manager.set_state(task.task_id, "ERROR", error=error_msg, result=result)
             _notify_run_status(
@@ -465,6 +468,19 @@ async def _run_registered_task(
             },
         )
     finally:
+        stopped = task.stop_event.is_set() or task.task_id in _task_stopping_run_ids
+        try:
+            if not stopped and ui_behavior == "game_overlay" and task.state in {"SUCCESS", "ERROR"}:
+                name = input_data.get("path_name") or input_data.get("macro_name") or tool_meta.get("name") or tool_id
+                outcome = "任务完成" if task.state == "SUCCESS" else "任务失败"
+                body = task.error or (task.result or {}).get("message") or name
+                # When quitting/shutting down, don't leave delivery to a daemon thread.
+                await asyncio.to_thread(send_notification, f"奇想盒 - {outcome}：{name}", str(body).strip() or name,
+                                        threaded=not bool(finish_actions))
+        except Exception as exc:
+            logger.warning(f"发送任务结果通知失败：{exc}")
+        if finish_actions and task.state == "SUCCESS" and not stopped:
+            _notify("event.app.finish_actions", finish_actions)
         _task_stopping_run_ids.discard(task.task_id)
         idle_state = session_manager.set_state(session_id, "IDLE")
         if idle_state:

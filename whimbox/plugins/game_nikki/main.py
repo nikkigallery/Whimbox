@@ -5,7 +5,6 @@ import time
 from whimbox.common.handle_lib import HANDLE_OBJ
 from whimbox.common.task_resolution import macro_resolution_session, prepare_game_resolution, resolution_session
 from whimbox.common.logger import logger
-from whimbox.common.notification import send_notification
 from whimbox.rpc_server import notify_event
 from whimbox.common.scripts_manager import scripts_manager
 from whimbox.task.common_task.enter_game_task import EnterGameTask
@@ -128,22 +127,6 @@ def _launch_and_run_script(task_cls, session_id, input_data, context):
     if result:
         return result
     return TaskAdapter.run(task_cls, session_id, input_data, context)
-
-
-def _with_windows_notify(func):
-    def wrapper(session_id: str, input: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
-        result = func(session_id, input, context)
-        if isinstance(result, dict) and "message" in result:
-            message = result.get("message", "")
-            status = result.get("status", "")
-            title = "奇想盒 - 任务完成" if status == STATE_TYPE_SUCCESS else "奇想盒 - 任务失败"
-            try:
-                send_notification(title=title, message=message, status=status)
-            except Exception as exc:  # noqa: BLE001
-                logger.debug(f"发送通知失败（不影响主功能）: {exc}")
-        return result
-
-    return wrapper
 
 
 def _with_automation_check(func):
@@ -335,9 +318,8 @@ def run_daily_photo(session_id: str, input: Dict[str, Any], context: Dict[str, A
     return TaskAdapter.run(DailyPhotoTask, session_id, input, context)
 
 
-@_with_windows_notify
 def run_all_in_one(session_id: str, input: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
-    return TaskAdapter.run(AllInOneTask, session_id, input, context)
+    return TaskAdapter.run(AllInOneTask, session_id, {**input, "defer_finish_actions": context.get("defer_finish_actions")}, context)
 
 
 def run_custom_flow(session_id: str, input: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:

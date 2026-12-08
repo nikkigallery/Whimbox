@@ -116,6 +116,7 @@ class AllInOneTaskCloseTest(unittest.TestCase):
     def _make_task(self, finish_actions=None):
         task = object.__new__(AllInOneTask)
         task.session_id = "test-session"
+        task.defer_finish_actions = None
         task.finish_actions = set(finish_actions or [])
         task.update_task_result = Mock()
         return task
