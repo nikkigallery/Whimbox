@@ -2,12 +2,15 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from whimbox.common.task_resolution import ResolutionSafetyError
 from whimbox.task.custom_flow_task import CustomFlowTask
 from whimbox.task.task_template import (
     STATE_TYPE_FAILED,
     STATE_TYPE_STOP,
     STATE_TYPE_SUCCESS,
     STEP_NAME_FINISH,
+    TaskResult,
+    TaskTemplate,
 )
 
 
@@ -85,6 +88,30 @@ class CustomFlowTaskTests(unittest.TestCase):
             status=STATE_TYPE_STOP,
             message="用户停止",
         )
+
+    def test_resolution_block_aborts_whole_flow_without_navigation_or_retry(self):
+        task = self._make_task([
+            {"enabled": True, "type": "macro", "script_name": "A"},
+            {"enabled": True, "type": "path", "script_name": "B"},
+        ])
+        task._run_item.side_effect = ResolutionSafetyError("请切换窗口模式")
+        task.step_order = ["flow"]
+        task.steps_dict = {"flow": SimpleNamespace(state=SimpleNamespace(msg=""), run=task.step_run_flow)}
+        task.is_top_level_task = True
+        task.listener = None
+        task.show_stop_key_message = False
+        task.task_result = TaskResult()
+        task.update_task_result = TaskTemplate.update_task_result.__get__(task)
+        task.need_stop = Mock(return_value=False)
+        task.handle_finally = Mock()
+        with patch("whimbox.task.task_template._disable_active_map_mask"), \
+                patch("whimbox.task.task_template.set_foreground_task_running"), \
+                patch("whimbox.task.task_template.reset_task_pause"), \
+                patch("whimbox.task.task_template.current_stop_flag"):
+            result = task.task_run()
+        self.assertEqual((result.status, result.message), (STATE_TYPE_FAILED, "请切换窗口模式"))
+        task._run_item.assert_called_once_with(task.items[0])
+        task.handle_finally.assert_not_called()
 
     @patch("whimbox.task.custom_flow_task.get_custom_flow_items")
     def test_load_items_filters_invalid_entries(self, get_custom_flow_items):

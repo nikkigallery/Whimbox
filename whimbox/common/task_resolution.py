@@ -3,13 +3,15 @@ import sys
 from contextlib import ExitStack, contextmanager, nullcontext
 from contextvars import ContextVar
 
-from loguru import logger
-
 _active = ContextVar("automation_window_session", default=None)
 
 
 DEFAULT_TARGET = (1920, 1080)
 _MACRO_TARGETS = {"16:9": DEFAULT_TARGET, "16:10": (1920, 1200)}
+
+
+class ResolutionSafetyError(RuntimeError):
+    """Abort the whole automation without retrying or navigating during cleanup."""
 
 
 def macro_resolution_session(aspect_ratio):
@@ -52,10 +54,12 @@ def prepare_game_resolution(*, entered_game=False):
             from whimbox.ui.ui import ui_control
             if not ui_control.is_valid_page():
                 return
-        attempted.add((hwnd, pid))
         try:
             restore = resize_game_window(hwnd, pid, target)
             if restore:
                 cleanup.callback(restore)
+            attempted.add((hwnd, pid))
+        except ResolutionSafetyError:
+            raise
         except Exception as exc:
-            logger.warning(f"无法临时调整游戏窗口，将按原分辨率检查：{exc}")
+            raise ResolutionSafetyError(f"无法安全调整游戏窗口，已停止任务。请检查游戏窗口或使用窗口模式后重试：{exc}") from exc

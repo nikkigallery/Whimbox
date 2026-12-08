@@ -1,7 +1,8 @@
 from typing import Any, Dict, Optional, Type
 
 from whimbox.common.cvars import current_run_id, current_session_id, current_stop_flag
-from whimbox.task.task_template import TaskResult, TaskTemplate
+from whimbox.common.task_resolution import ResolutionSafetyError
+from whimbox.task.task_template import STATE_TYPE_FAILED, TaskResult, TaskTemplate
 
 
 class TaskAdapter:
@@ -28,7 +29,10 @@ class TaskAdapter:
         else:
             current_run_id.set("")
 
-        result = task.task_run()
+        try:
+            result = task.task_run()
+        except ResolutionSafetyError as exc:
+            return TaskResult(STATE_TYPE_FAILED, str(exc)).to_dict()
         if isinstance(result, TaskResult):
             return result.to_dict()
         if hasattr(result, "to_dict"):

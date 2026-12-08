@@ -5,6 +5,7 @@ import ctypes
 import os
 import threading
 import time
+from contextlib import contextmanager
 from typing import Any, Optional
 
 import numpy as np
@@ -28,25 +29,35 @@ class WindowsCaptureManager(CaptureManager):
         if not hwnd or not win32gui.IsWindow(hwnd) or win32gui.IsIconic(hwnd):
             return None
         with self._lock:
-            key = (hwnd, pid)
-            if key != self._key:
-                self._key, self._backend, self._retry_at = key, None, 0.0
-            if not self._force_legacy and time.monotonic() >= self._retry_at:
-                try:
-                    if self._worker is None:
-                        from .wgc import CaptureWorker
-                        self._worker = CaptureWorker()
-                    frame = self._worker.read(key)
-                    if self._backend != "wgc":
-                        logger.info("游戏截图方式: WGC")
-                    self._backend = "wgc"
-                    return frame
-                except Exception as exc:
-                    self._retry_at = time.monotonic() + 30
-                    if self._backend != "printwindow":
-                        logger.warning(f"WGC 截图不可用，回退 PrintWindow: {type(exc).__name__}: {exc}")
-            self._backend = "printwindow"
-            return self._print_window(hwnd)
+            return self._capture_locked((hwnd, pid))
+
+    @contextmanager
+    def resize_probe(self, hwnd, pid):
+        # A background screenshot must not turn a transitional frame into a 30s cooldown.
+        with self._lock:
+            yield lambda: self._capture_locked((hwnd, pid), resizing=True)
+
+    def _capture_locked(self, key, *, resizing=False):
+        if key != self._key:
+            self._key, self._backend, self._retry_at = key, None, 0.0
+        if not self._force_legacy and time.monotonic() >= self._retry_at:
+            try:
+                if self._worker is None:
+                    from .wgc import CaptureWorker
+                    self._worker = CaptureWorker()
+                frame = self._worker.read(key)
+                if self._backend != "wgc":
+                    logger.info("游戏截图方式: WGC")
+                self._backend = "wgc"
+                return frame
+            except Exception as exc:
+                if resizing and isinstance(exc, (ValueError, TimeoutError)):
+                    raise
+                self._retry_at = time.monotonic() + 30
+                if self._backend != "printwindow":
+                    logger.warning(f"WGC 截图不可用，回退 PrintWindow: {type(exc).__name__}: {exc}")
+        self._backend = "printwindow"
+        return self._print_window(key[0])
 
     def close(self):
         with self._lock:

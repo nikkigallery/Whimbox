@@ -1,6 +1,6 @@
 import sys
 import unittest
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from unittest.mock import Mock, patch
 
 if sys.platform == "win32":
@@ -16,7 +16,14 @@ class TaskResolutionTests(unittest.TestCase):
         api = stack.enter_context(patch.object(res, "win32api"))
         self.pid = stack.enter_context(patch.object(res.win32process, "GetWindowThreadProcessId"))
         self.pid.return_value = (2, 1)
-        stack.enter_context(patch.object(res.time, "sleep"))
+        clock = stack.enter_context(patch.object(res, "time"))
+        now = [0.0]
+        clock.sleep.side_effect = lambda seconds: now.__setitem__(0, now[0] + seconds)
+        clock.monotonic.side_effect = lambda: now[0]
+        self.gui.GetForegroundWindow.return_value = 5
+        self.capture = Mock(return_value=Mock(shape=(1080, 1920, 4)))
+        self.manager = stack.enter_context(patch.object(res, "get_capture_manager")).return_value
+        self.manager.resize_probe.side_effect = lambda *args: nullcontext(self.capture)
         self.gui.GetClassName.return_value = "UnrealWindow"
         self.gui.GetWindowLong.return_value = res._FRAME
         self.gui.GetWindowPlacement.return_value = (0, 3, (0, 0), (0, 0), (-2200, 40, -100, 1320))
@@ -25,7 +32,7 @@ class TaskResolutionTests(unittest.TestCase):
         api.GetMonitorInfo.return_value = self.monitor
 
     def test_maximized_secondary_monitor_restored(self):
-        self.gui.GetClientRect.side_effect = [(0, 0, 2560, 1440)] + [(0, 0, 1920, 1080)] * 2
+        self.gui.GetClientRect.side_effect = [(0, 0, 2560, 1440)] + [(0, 0, 1920, 1080)] * 4
         restore = res.resize_game_window(5, 1, scopes.DEFAULT_TARGET)
         self.gui.SetWindowPos.assert_called_once_with(5, 0, -2240, 160, 1920, 1080, res._FLAGS)
         restore()
@@ -41,7 +48,8 @@ class TaskResolutionTests(unittest.TestCase):
         self.gui.SetWindowLong.assert_not_called()
 
     def test_legacy_macro_uses_1200_pixels(self):
-        self.gui.GetClientRect.side_effect = [(0, 0, 1920, 1080)] + [(0, 0, 1920, 1200)] * 2
+        self.gui.GetClientRect.side_effect = [(0, 0, 1920, 1080)] + [(0, 0, 1920, 1200)] * 4
+        self.capture.return_value.shape = (1200, 1920, 4)
         restore = res.resize_game_window(5, 1, (1920, 1200))
         self.gui.SetWindowPos.assert_called_once_with(5, 0, -2240, 100, 1920, 1200, res._FLAGS)
         restore()
@@ -74,11 +82,42 @@ class TaskResolutionTests(unittest.TestCase):
         self.gui.SetWindowPlacement.assert_called_once()
 
     def test_destroyed_or_replaced_target_is_not_restored(self):
-        self.gui.GetClientRect.side_effect = [(0, 0, 2560, 1440)] + [(0, 0, 1920, 1080)] * 2
+        self.gui.GetClientRect.side_effect = [(0, 0, 2560, 1440)] + [(0, 0, 1920, 1080)] * 4
         restore = res.resize_game_window(5, 1, scopes.DEFAULT_TARGET)
         self.pid.return_value = (2, 999)
         restore()
         self.gui.SetWindowPlacement.assert_not_called()
+
+    def test_foreground_exclusive_signature_rejected_without_mutation(self):
+        self.gui.GetWindowLong.side_effect = lambda h, index: 0x14000000 if index == res.c.GWL_STYLE else 0x40008
+        self.gui.ClientToScreen.side_effect = lambda h, xy: (xy[0] - 2560, xy[1])
+        with self.assertRaisesRegex(scopes.ResolutionSafetyError, "^游戏处于「全屏模式」，请先将游戏改为「全屏窗口模式」或「窗口模式」后，再运行奇想盒$"):
+            res.resize_game_window(5, 1, scopes.DEFAULT_TARGET)
+        self.gui.SetWindowPos.assert_not_called()
+        self.gui.SetWindowPlacement.assert_not_called()
+        self.manager.resize_probe.assert_not_called()
+
+    def test_unfocused_window_is_not_classified_or_modified(self):
+        self.gui.GetForegroundWindow.return_value = 99
+        with self.assertRaisesRegex(scopes.ResolutionSafetyError, "前台"):
+            res.resize_game_window(5, 1, scopes.DEFAULT_TARGET)
+        self.gui.SetWindowPos.assert_not_called()
+
+    def test_borderless_transition_waits_for_two_consecutive_target_frames(self):
+        self.gui.GetWindowLong.side_effect = lambda h, index: 0x94000000 if index == res.c.GWL_STYLE else 0x40000
+        self.gui.SetWindowPos.side_effect = lambda *args: setattr(self.gui.GetClientRect, "return_value", (0,0,1920,1080))
+        good = self.capture.return_value
+        self.capture.side_effect = [ValueError("old WGC frame"), good, Mock(shape=(1600,2560,4)), good, good]
+        restore = res.resize_game_window(5, 1, scopes.DEFAULT_TARGET)
+        self.assertEqual(self.capture.call_count, 5)
+        restore()
+
+    def test_stale_frames_roll_back_and_fail_without_retry(self):
+        self.gui.SetWindowPos.side_effect = lambda *args: setattr(self.gui.GetClientRect, "return_value", (0,0,1920,1080))
+        self.capture.side_effect = ValueError("old WGC frame")
+        with self.assertRaisesRegex(scopes.ResolutionSafetyError, "画面与窗口"):
+            res.resize_game_window(5, 1, scopes.DEFAULT_TARGET)
+        self.gui.SetWindowPlacement.assert_called_once()
 
     def test_cold_start_nested_scope_and_stop(self):
         handler = Mock(pid=1)

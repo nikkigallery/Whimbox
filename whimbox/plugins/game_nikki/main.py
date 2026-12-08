@@ -3,7 +3,7 @@ from contextlib import nullcontext
 import time
 
 from whimbox.common.handle_lib import HANDLE_OBJ
-from whimbox.common.task_resolution import macro_resolution_session, prepare_game_resolution, resolution_session
+from whimbox.common.task_resolution import ResolutionSafetyError, macro_resolution_session, prepare_game_resolution, resolution_session
 from whimbox.common.logger import logger
 from whimbox.rpc_server import notify_event
 from whimbox.common.scripts_manager import scripts_manager
@@ -50,7 +50,10 @@ def _check_game_ok(session_id: str = "default") -> Dict[str, Any]:
     # 将游戏窗口前置
     time.sleep(1) # 由于奇想盒前端会在任务开始时将自己最小化，而这里同时将游戏窗口前置，会导致windows窗口抢占，前置失败报错，所以加点延时
     HANDLE_OBJ.set_foreground()
-    prepare_game_resolution()
+    try:
+        prepare_game_resolution()
+    except ResolutionSafetyError as exc:
+        return TaskResult(STATE_TYPE_FAILED, str(exc)).to_dict()
     
     shape_ok, width, height = HANDLE_OBJ.check_shape()
     if not shape_ok:

@@ -62,6 +62,26 @@ class WgcTests(unittest.TestCase):
             self.assertEqual(legacy.call_count, 2)
             self.assertEqual(manager._worker.read.call_count, 2)
 
+    def test_resize_geometry_error_does_not_start_printwindow_cooldown(self):
+        with patch.dict(os.environ, WHIMBOX_CAPTURE_BACKEND="auto"):
+            manager = WindowsCaptureManager()
+        self.addCleanup(manager.close)
+        manager._worker = Mock()
+        manager._worker.read.side_effect = [ValueError("geometry"), "fresh"]
+        with patch.object(manager, "_print_window") as legacy, manager.resize_probe(1, 10) as read:
+            with self.assertRaises(ValueError):
+                read()
+            self.assertEqual(manager._retry_at, 0)
+            self.assertEqual(read(), "fresh")
+            legacy.assert_not_called()
+
+    def test_forced_printwindow_is_kept_for_resize(self):
+        with patch.dict(os.environ, WHIMBOX_CAPTURE_BACKEND="printwindow"):
+            manager = WindowsCaptureManager()
+        with patch.object(manager, "_print_window", return_value="legacy"), manager.resize_probe(1, 10) as read:
+            self.assertEqual(read(), "legacy")
+            self.assertIsNone(manager._worker)
+
     @unittest.skipUnless(os.getenv("WHIMBOX_WGC_SMOKE") == "1", "requires interactive Windows desktop")
     def test_real_window(self):
         import ctypes

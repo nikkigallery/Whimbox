@@ -5,9 +5,9 @@ from whimbox import rpc_server as rpc
 
 
 class TaskNotificationTests(unittest.IsolatedAsyncioTestCase):
-    async def run_case(self, result, *, ui="game_overlay", stopped=False, quit_app=False):
+    async def run_case(self, result, *, ui="game_overlay", stopped=False, quit_app=False, tool_id="nikki.test"):
         manager = type(rpc.task_manager)()
-        task = manager.create("session", "nikki.test")
+        task = manager.create("session", tool_id)
         registry = Mock()
         registry.get_tool_metadata.return_value = {"ui_behavior": ui, "name": "自定义流程"}
         events = []
@@ -45,3 +45,15 @@ class TaskNotificationTests(unittest.IsolatedAsyncioTestCase):
         toast, events = await self.run_case({"status": "success"}, quit_app=True)
         self.assertFalse(toast.call_args.kwargs["threaded"])
         self.assertLess(events.index("toast"), events.index("event.app.finish_actions"))
+
+    async def test_failure_before_uid_detection_does_not_change_account_history(self):
+        toast, events = await self.run_case(RuntimeError("启动失败"), tool_id="nikki.all_in_one")
+        self.assertNotIn("event.dashboard.changed", events)
+        toast.assert_called_once()
+
+    def test_windows_notification_needs_no_application_setting(self):
+        from whimbox.common.notification import WindowsNotifier
+        notifier = object.__new__(WindowsNotifier)
+        notifier.toaster = Mock()
+        notifier.send_notification("任务失败", "请切换为窗口模式", threaded=False)
+        notifier.toaster.show_toast.assert_called_once()

@@ -49,8 +49,7 @@ class AutoPathClickSkipMonitor(BaseThreading):
 class AutoPathTask(TaskTemplate):
     def task_run(self):
         with resolution_session():
-            prepare_game_resolution()
-            return super().task_run()
+            return super().task_run(prepare=prepare_game_resolution)
 
     def __init__(
         self,

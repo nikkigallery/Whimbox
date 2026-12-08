@@ -34,6 +34,10 @@ def _release_process_mta():
         _mta_cookie.value = None
 
 
+class FrameGeometryMismatch(ValueError):
+    """A new WGC frame cannot yet be mapped to the live client rectangle."""
+
+
 def client_slice(size, client, origins):
     """Only crop when a physical window rectangle agrees with WGC's frame size."""
     width, height = size
@@ -49,7 +53,7 @@ def client_slice(size, client, origins):
         dx, dy = x - left, y - top
         if 0 <= dx <= width - cw and 0 <= dy <= height - ch:
             return slice(dy, dy + ch), slice(dx, dx + cw)
-    raise ValueError(f"WGC size {size} does not match window/client geometry")
+    raise FrameGeometryMismatch(f"WGC size {size} does not match window/client geometry")
 
 
 def _client_slice(hwnd, size):
@@ -207,6 +211,9 @@ class CaptureWorker:
                         session = self._factory(target[0])
                         key = target
                     result.set_result(session.read(loop))
+                except FrameGeometryMismatch as exc:
+                    # The session is healthy; the next frame may announce the new size.
+                    result.set_exception(exc)
                 except Exception as exc:
                     if session:
                         session.close()

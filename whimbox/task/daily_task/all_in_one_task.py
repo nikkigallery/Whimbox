@@ -197,6 +197,7 @@ class AllInOneTask(TaskTemplate):
 
     def _reset_account_result_state(self):
         self._dashboard_account = None
+        self.step_errors = {}
         self.default_step_states = {
             key: STEP_RESULT_SKIPPED for key, _, _ in DEFAULT_STEP_CONFIG
         }
@@ -210,6 +211,7 @@ class AllInOneTask(TaskTemplate):
     def _current_result_data(self):
         return {
             "default_steps": dict(self.default_step_states),
+            "step_errors": dict(self.step_errors),
             "energy_failed_items": list(self.energy_failed_items),
             "has_meteor_today": self.has_meteor_today,
             "bless_sparkle_full": self.bless_sparkle_full,
@@ -242,7 +244,12 @@ class AllInOneTask(TaskTemplate):
             self.default_step_states[key] = STEP_RESULT_FAILED
         if status != STATE_TYPE_STOP:
             labels = {k: title for k, _, title in DEFAULT_STEP_CONFIG}
-            self._record_dashboard_step(labels.get(key, "朝夕心愿"), self.default_step_states[key])
+            title = labels.get(key, "朝夕心愿")
+            if self.default_step_states[key] == STEP_RESULT_FAILED:
+                self.step_errors[title] = str(getattr(task_result, "message", "") or "未完成")
+            else:
+                self.step_errors.pop(title, None)
+            self._record_dashboard_step(title, self.default_step_states[key])
 
     def _append_custom_step_result(self, result_list, step, status, message=""):
         if status in (STEP_RESULT_SUCCESS, STEP_RESULT_FAILED):
@@ -552,6 +559,7 @@ class AllInOneTask(TaskTemplate):
                     label += f"（{target}）"
                 if label not in self.energy_failed_items:
                     self.energy_failed_items.append(label)
+                self.step_errors[f"体力分配 · {label}"] = str(getattr(result, "message", "") or "未完成")
         self.default_step_states["step_energy_allocation"] = (
             STEP_RESULT_FAILED if self.energy_failed_items
             else STEP_RESULT_SKIPPED if stopped or not energy_ran else STEP_RESULT_SUCCESS

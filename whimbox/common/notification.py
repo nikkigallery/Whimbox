@@ -5,7 +5,6 @@ Windows 通知模块
 import os
 import threading
 from whimbox.common.logger import logger
-from whimbox.config.config import global_config
 
 # 尝试导入 win10toast
 try:
@@ -28,14 +27,6 @@ class WindowsNotifier:
                 logger.error(f"初始化 Windows 通知失败: {e}")
                 self.toaster = None
     
-    def is_enabled(self) -> bool:
-        """检查通知功能是否启用"""
-        try:
-            enable_notification = global_config.get_bool("Whimbox", "enable_windows_notification", False)
-            return enable_notification and self.toaster is not None
-        except Exception:
-            return False
-    
     def send_notification(self, title: str, message: str, status: str = "", threaded: bool = True):
         """
         发送 Windows 通知
@@ -46,8 +37,8 @@ class WindowsNotifier:
             status: 任务状态（用于选择图标）
             threaded: 是否在新线程中发送（避免阻塞主线程）
         """
-        if not self.is_enabled():
-            logger.debug("Windows 通知功能未启用或不可用")
+        if self.toaster is None:
+            logger.debug("Windows 通知不可用")
             return
         
         if not message:

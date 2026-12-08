@@ -38,8 +38,7 @@ class RunMacroTask(TaskTemplate):
         if self.is_play_music or not ratio:
             return super().task_run()
         with macro_resolution_session(ratio):
-            prepare_game_resolution(entered_game=True)
-            return super().task_run()
+            return super().task_run(prepare=lambda: prepare_game_resolution(entered_game=True))
 
     def _find_drag_release_step(self, steps: list[MacroStep], press_index: int):
         """查找可平滑执行的拖拽释放步骤。仅支持 press-gap...-release 简单序列。"""

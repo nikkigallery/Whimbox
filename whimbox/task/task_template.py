@@ -1,4 +1,5 @@
 from whimbox.common.logger import logger
+from whimbox.common.task_resolution import ResolutionSafetyError
 from whimbox.common.utils.ui_utils import back_to_page_main
 from whimbox.common.cvars import (
     current_stop_flag, 
@@ -197,7 +198,7 @@ class TaskTemplate:
             return func
         return wrapper
 
-    def task_run(self):
+    def task_run(self, *, prepare=None):
         try:
             # 如果是顶层任务，设置前台任务运行标志
             if self.is_top_level_task:
@@ -211,6 +212,8 @@ class TaskTemplate:
                     if stop_key != pause_key:
                         self.log_to_gui(f"按 {pause_key} 可暂停任务，再按一次继续")
             
+            if prepare is not None:
+                prepare()
             res = self._task_run()
             if res.status in [STATE_TYPE_SUCCESS, STATE_TYPE_STOP, STATE_TYPE_FAILED]:
                 return res
@@ -223,6 +226,11 @@ class TaskTemplate:
                     return res
                 else:
                     return res
+        except ResolutionSafetyError as exc:
+            if not self.is_top_level_task:
+                raise
+            self.update_task_result(status=STATE_TYPE_FAILED, message=str(exc))
+            return self.task_result
         finally:
             # 如果是顶层任务，清除前台任务运行标志
             if self.is_top_level_task:
@@ -239,6 +247,7 @@ class TaskTemplate:
     def _task_run(self):
         """核心执行逻辑"""
         current_step_name = self.step_order[0] if self.step_order else None
+        unsafe_window = False
         
         try:
             while current_step_name != STEP_NAME_FINISH and not self.need_stop():
@@ -271,6 +280,9 @@ class TaskTemplate:
                 
                 time.sleep(self.step_sleep)
 
+        except ResolutionSafetyError:
+            unsafe_window = True
+            raise
         except Exception as e:
             self.handle_exception(e)
             if self.stop_flag.is_set():
@@ -282,14 +294,15 @@ class TaskTemplate:
                 logger.error(traceback.format_exc())
         
         finally:
-            self.handle_finally()
-            # 如果是子任务，就打印任务结果，顶层任务会由最外层统一打印
-            if not self.is_top_level_task:
-                if self.task_result.status in [STATE_TYPE_ERROR, STATE_TYPE_FAILED]:
-                    self.log_to_gui(self.task_result.message, is_error=True)
-                elif self.task_result.status == STATE_TYPE_SUCCESS:
-                    self.log_to_gui(self.task_result.message)
-            return self.task_result
+            if not unsafe_window:
+                self.handle_finally()
+                # 如果是子任务，就打印任务结果，顶层任务会由最外层统一打印
+                if not self.is_top_level_task:
+                    if self.task_result.status in [STATE_TYPE_ERROR, STATE_TYPE_FAILED]:
+                        self.log_to_gui(self.task_result.message, is_error=True)
+                    elif self.task_result.status == STATE_TYPE_SUCCESS:
+                        self.log_to_gui(self.task_result.message)
+        return self.task_result
 
 
     def handle_exception(self, e):
