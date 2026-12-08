@@ -430,7 +430,16 @@ class AllInOneTask(TaskTemplate):
 
     @register_step("开始家园日常")
     def step_home_task(self):
-        home_task = AutoPathTask(session_id=self.session_id, path_name="家园日常")
+        try:
+            home_task = AutoPathTask(session_id=self.session_id, path_name="家园日常")
+        except ValueError as exc:
+            # 路线缺失/版本不匹配属于配置问题，跳过本步骤继续后面的流程，不要中断整条一条龙。
+            self.log_to_gui(f"{exc}，跳过家园日常", is_error=True)
+            self._set_default_step_result(
+                "step_home_task",
+                TaskResult(status=STATE_TYPE_FAILED, message=str(exc)),
+            )
+            return
         task_result = home_task.task_run()
         self._set_default_step_result("step_home_task", task_result)
 
