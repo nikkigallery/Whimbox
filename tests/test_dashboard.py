@@ -85,13 +85,60 @@ class DashboardTests(unittest.TestCase):
             ([reply({}, 401)], True),
             ([reply({"code": 17, "info": "token已失效"})], True),
             ([reply({"code": 0}), reply({"code": 17, "info": "未登录"})], True),
-            ([reply({}, 503)], False),
-            ([reply({"code": 17, "info": "服务器繁忙"})], False),
+            ([reply({}), reply({}, 503)], False),
+            ([reply({}), reply({"code": 17, "info": "服务器繁忙"})], False),
+            ([reply({}), reply(["unexpected"])], False),
         ]:
             with self.subTest(expired=expired), patch("requests.post", side_effect=responses):
                 with self.assertRaises(ValueError) as caught:
                     dashboard.sync_journal('{"token":"' + 'a' * 40 + '"}', '"12345"')
                 self.assertEqual(isinstance(caught.exception, dashboard.JournalAuthExpired), expired)
+                if not expired:
+                    self.assertIsInstance(caught.exception, dashboard.JournalUnavailable)
+
+    def test_optional_profile_outage_still_saves_fresh_energy_for_same_role(self):
+        import requests
+        from unittest.mock import MagicMock
+        uid = "123456789"
+        def reply(data):
+            r = MagicMock(status_code=200)
+            r.__enter__.return_value = r
+            r.iter_content.return_value = [json.dumps(data).encode()]
+            return r
+        def note(energy):
+            return reply({"flag":0,"info_from_gm":{"role_id":uid,"energy":energy},"info_from_self":{}})
+        responses = [reply({"data":{"role":{"nickname":"暖暖","avatar":"//example.test/a","zone_id":"6"}}}),
+                     note(10), requests.Timeout(), note(77)]
+        with local_db(), patch("requests.post", side_effect=responses):
+            for _ in range(2):
+                dashboard.sync_journal('{"token":"' + 'a'*40 + '"}', '"12345"', "oversea:"+uid, "oversea")
+            role, = dashboard.overview()["roles"]
+            self.assertEqual((role["energy"], role["name"], role["avatar"], role["wishTimezone"]),
+                             (77,"暖暖","https://example.test/a","America/Los_Angeles"))
+
+    def test_notebook_api_logs_safe_reason_and_selects_correct_retry_policy(self):
+        from loguru import logger
+        from unittest.mock import MagicMock
+        for code, msg, error, reason, safe_code in [
+            (1801, "need login.", dashboard.JournalAuthExpired, "auth", "1801"),
+            ("1801", "", dashboard.JournalAuthExpired, "auth", "1801"),
+            (17, "Need login.", dashboard.JournalAuthExpired, "auth", "17"),
+            (17, "请重新登录", dashboard.JournalAuthExpired, "auth", "17"),
+            (19, "openid错误", dashboard.JournalAuthExpired, "auth", "19"),
+            (23, "请求过于频繁", dashboard.JournalUnavailable, "rate_limit", "23"),
+            (25, "服务器繁忙", dashboard.JournalUnavailable, "busy", "25"),
+            ("sensitive", "sensitive", dashboard.JournalUnavailable, "other", "unknown"),
+        ]:
+            profile, note = MagicMock(), MagicMock()
+            for res, data in ((profile, {}), (note, {"code":code, "msg":msg + " private-value"})):
+                res.__enter__.return_value = res
+                res.status_code = 200
+                res.iter_content.return_value = [json.dumps(data).encode()]
+            with self.subTest(reason=reason), patch("requests.post", side_effect=[profile, note]), patch.object(logger, "warning") as log:
+                with self.assertRaises(error):
+                    dashboard.sync_journal('{"token":"' + 'a'*40 + '"}', '"12345"')
+                fmt, *args = log.call_args.args
+                self.assertEqual(fmt.format(*args), f"美鸭梨手账 cn note/book/info: stage=api code={safe_code} reason={reason}")
 
     def test_daily_projection_at_reset_and_energy_cap(self):
         reset = 86400 * 20000 - 4 * 3600  # 04:00 UTC+8

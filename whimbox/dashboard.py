@@ -246,23 +246,42 @@ class JournalAuthExpired(ValueError):
         super().__init__("登录已过期，请重新登录")
 
 
-def _check_journal_status(data):
+class JournalUnavailable(ValueError):
+    rpc_reason = "journal_unavailable"
+
+    def __init__(self):
+        super().__init__("暂时无法获取最新手账数据，请稍后重试")
+
+
+def _check_journal_status(data, region, path):
+    from loguru import logger
     code = data.get("code")
     if code in (None, 0, "0"):
         return
     msg = str(data.get("info") or data.get("msg") or data.get("message") or "").lower()
-    auth = any(word in msg for word in ("登录", "登陆", "身份", "认证", "鉴权", "token", "auth"))
-    invalid = any(word in msg for word in ("过期", "无效", "失效", "失败", "invalid", "expired", "unauthorized"))
-    if (str(code) == "401" or (auth and invalid) or
-            any(word in msg for word in ("未登录", "未登陆", "not logged", "unauthorized"))):
+    auth = any(word in msg for word in ("登录", "登陆", "身份", "认证", "鉴权", "token", "auth", "openid"))
+    invalid = any(word in msg for word in ("过期", "无效", "失效", "失败", "错误", "invalid", "expired", "unauthorized", "fail"))
+    # CN note/book/info returns HTTP 200, {"code":1801,"info":"need login."}
+    # when there is no valid journal login.
+    expired = (str(code) == "401" or
+               (region == "cn" and path == "note/book/info" and str(code) == "1801") or (auth and invalid) or
+               any(word in msg for word in ("未登录", "未登陆", "请先登录", "请重新登录",
+                                             "not logged", "unauthorized", "login required", "need login")))
+    # Log only a bounded numeric code and a fixed category, never upstream free text.
+    safe_code = str(code) if type(code) in (str, int) and re.fullmatch(r"-?[0-9]{1,8}", str(code)) else "unknown"
+    reason = ("auth" if expired else "rate_limit" if any(s in msg for s in ("频繁", "限流", "too many"))
+              else "busy" if any(s in msg for s in ("繁忙", "busy")) else "other")
+    logger.warning("美鸭梨手账 {} {}: stage=api code={} reason={}", region, path, safe_code, reason)
+    if expired:
         raise JournalAuthExpired()
-    raise ValueError("美鸭梨手账请求失败，请稍后重试")
+    raise JournalUnavailable()
 
 
 def sync_journal(token, nid, expected_uid=None, region="cn"):
     import requests
+    from loguru import logger
     from whimbox.map.mask.pearpal_auth import parse_login_storage
-    from whimbox.map.mask.pearpal_debug import decode_snappy_json
+    from whimbox.map.mask.pearpal_debug import decode_snappy_json, PearPalDebugError
     from whimbox.map.mask.pearpal_regions import get_pearpal_region
     config = get_pearpal_region(region)
     creds = parse_login_storage(token, nid)
@@ -274,34 +293,46 @@ def sync_journal(token, nid, expected_uid=None, region="cn"):
             if response.status_code == 401:
                 raise JournalAuthExpired()
             if response.status_code != 200:
-                raise ValueError("美鸭梨手账请求失败，请重新登录并同步游戏数据")
+                logger.warning("美鸭梨手账 {} {}: HTTP {}", config.name, path, response.status_code)
+                raise JournalUnavailable()
             data = bytearray()
             for chunk in response.iter_content(65536):
                 data.extend(chunk)
                 if len(data) > 16 * 1024 * 1024:
-                    raise ValueError("手账回包过大")
+                    logger.warning("美鸭梨手账 {} {}: stage=download reason=size_limit bytes={}", config.name, path, len(data))
+                    raise JournalUnavailable()
             return bytes(data)
+    def read(path):
+        stage = "download"
+        try:
+            raw = fetch(path)
+            stage = ("snappy" if path == "note/book/info" and not raw.lstrip().startswith((b"{", b"["))
+                     else "json")
+            data = decode_snappy_json(raw) if stage == "snappy" else json.loads(raw)
+            if not isinstance(data, dict):
+                logger.warning("美鸭梨手账 {} {}: stage=payload type={}", config.name, path, type(data).__name__)
+                raise JournalUnavailable()
+            _check_journal_status(data, config.name, path)
+            return data
+        except (JournalAuthExpired, JournalUnavailable):
+            raise
+        except (requests.RequestException, ValueError, PearPalDebugError) as exc:
+            # Never log response bodies, credentials or request headers.
+            logger.warning("美鸭梨手账 {} {}: stage={} error={}", config.name, path, stage, type(exc).__name__)
+            raise JournalUnavailable() from None
+
     try:
-        profile = json.loads(fetch("info/get"))
-        _check_journal_status(profile)
-        info = profile.get("data") or {}
-        raw = fetch("note/book/info")
-        if raw.lstrip().startswith(b"{"):
-            # The normally compressed endpoint returns plain JSON on auth errors.
-            payload = json.loads(raw)
-        else:
-            payload = decode_snappy_json(raw)
-        _check_journal_status(payload)
-    except JournalAuthExpired:
-        raise
-    except Exception:
-        raise ValueError("无法读取美鸭梨手账，请确认已登录并同步游戏数据") from None
-    snapshot = journal_snapshot(payload, info.get("role"))
+        info = read("info/get").get("data")
+        role = info.get("role") if isinstance(info, dict) else None
+    except JournalUnavailable:
+        role = None  # Optional profile metadata, not the source of game data.
+    payload = read("note/book/info")
+    snapshot = journal_snapshot(payload, role)
     key = snapshot["uid"]
     if config.name == "oversea":
         key = "oversea:" + key
         snapshot["accountKey"] = key
-        zone = str((info.get("role") or {}).get("zone_id") or "")
+        zone = str(role.get("zone_id") or "") if isinstance(role, dict) else ""
         snapshot["wishTimezone"] = {"2": "Europe/Madrid", "6": "America/Los_Angeles"}.get(zone, "Asia/Shanghai")
     if expected_uid and key != expected_uid:
         raise ValueError("角色身份已改变，请重新登录")
@@ -313,9 +344,17 @@ def sync_journal(token, nid, expected_uid=None, region="cn"):
         except (requests.RequestException, ValueError, KeyError, TypeError):
             pass  # A catalog outage must not discard a valid daily snapshot.
     with _database() as db:
+        if not isinstance(role, dict) or not role:
+            row = db.execute("SELECT snapshot FROM roles WHERE uid=?", (key,)).fetchone()
+            if row:
+                previous = json.loads(row[0])
+                for field in ("name", "avatar", "wishTimezone"):
+                    if previous.get(field):
+                        snapshot[field] = previous[field]
         if matrix is not None:
             db.execute("INSERT OR REPLACE INTO sparkle_details VALUES (?,?)",
                        (key, json.dumps(matrix, ensure_ascii=False)))
         db.execute("INSERT OR REPLACE INTO roles VALUES (?,?)",
                    (key, json.dumps(snapshot, ensure_ascii=False)))
+    logger.debug("美鸭梨手账 {} note/book/info: 快照已保存，数据时间戳={}", config.name, snapshot["asOf"])
     return {"uid": key}
