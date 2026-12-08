@@ -7,7 +7,6 @@ import win32gui as gui
 import win32process
 from loguru import logger
 
-TARGET = (1920, 1080)
 _FRAME = c.WS_CAPTION | c.WS_THICKFRAME
 _FLAGS = c.SWP_NOZORDER | c.SWP_NOACTIVATE | c.SWP_FRAMECHANGED
 
@@ -17,20 +16,20 @@ def _size(hwnd):
     return r - l, b - t
 
 
-def resize_game_window(hwnd, pid):
+def resize_game_window(hwnd, pid, target):
     if win32process.GetWindowThreadProcessId(hwnd)[1] != pid or gui.GetClassName(hwnd) != "UnrealWindow":
         return
     original = _size(hwnd)
-    if original == TARGET or min(original) <= 0:
+    if original == target or min(original) <= 0:
         return
     monitor = win32api.GetMonitorInfo(win32api.MonitorFromWindow(hwnd, c.MONITOR_DEFAULTTONEAREST))
-    w, h = TARGET
+    w, h = target
     bounds = monitor["Work"]
     if bounds[2] - bounds[0] < w or bounds[3] - bounds[1] < h:
         bounds = monitor["Monitor"]
     l, t, r, b = bounds
     if r - l < w or b - t < h:
-        logger.info("当前显示器放不下 1920×1080，保留游戏原分辨率")
+        logger.info(f"当前显示器放不下 {w}×{h}，保留游戏原分辨率")
         return
     placement = gui.GetWindowPlacement(hwnd)
     frame = gui.GetWindowLong(hwnd, c.GWL_STYLE) & _FRAME
@@ -56,10 +55,10 @@ def resize_game_window(hwnd, pid):
         # Unreal can process a resize and immediately override it. Check settled client pixels.
         for _ in range(12):
             time.sleep(0.05)
-            if _size(hwnd) == TARGET:
+            if _size(hwnd) == target:
                 time.sleep(0.1)
-                if _size(hwnd) == TARGET:
-                    logger.info(f"任务期间游戏客户区：{original[0]}×{original[1]} → 1920×1080")
+                if _size(hwnd) == target:
+                    logger.info(f"任务期间游戏客户区：{original[0]}×{original[1]} → {w}×{h}")
                     return restore
         raise RuntimeError(f"游戏客户区仍为 {_size(hwnd)}，请检查是否为独占全屏")
     except BaseException:

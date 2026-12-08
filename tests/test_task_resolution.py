@@ -26,28 +26,56 @@ class TaskResolutionTests(unittest.TestCase):
 
     def test_maximized_secondary_monitor_restored(self):
         self.gui.GetClientRect.side_effect = [(0, 0, 2560, 1440)] + [(0, 0, 1920, 1080)] * 2
-        restore = res.resize_game_window(5, 1)
+        restore = res.resize_game_window(5, 1, scopes.DEFAULT_TARGET)
         self.gui.SetWindowPos.assert_called_once_with(5, 0, -2240, 160, 1920, 1080, res._FLAGS)
         restore()
         self.gui.SetWindowPlacement.assert_called_once_with(5, self.gui.GetWindowPlacement.return_value)
 
     def test_unchanged_and_small_monitor_do_not_mutate_window(self):
         self.gui.GetClientRect.return_value = (0, 0, 1920, 1080)
-        self.assertIsNone(res.resize_game_window(5, 1))
+        self.assertIsNone(res.resize_game_window(5, 1, scopes.DEFAULT_TARGET))
         self.monitor.update(Monitor=(0, 0, 1366, 768), Work=(0, 0, 1366, 720))
         self.gui.GetClientRect.return_value = (0, 0, 1280, 720)
-        self.assertIsNone(res.resize_game_window(5, 1))
+        self.assertIsNone(res.resize_game_window(5, 1, scopes.DEFAULT_TARGET))
         self.gui.SetWindowPos.assert_not_called()
         self.gui.SetWindowLong.assert_not_called()
 
+    def test_legacy_macro_uses_1200_pixels(self):
+        self.gui.GetClientRect.side_effect = [(0, 0, 1920, 1080)] + [(0, 0, 1920, 1200)] * 2
+        restore = res.resize_game_window(5, 1, (1920, 1200))
+        self.gui.SetWindowPos.assert_called_once_with(5, 0, -2240, 100, 1920, 1200, res._FLAGS)
+        restore()
+        self.gui.SetWindowPlacement.assert_called_once()
+
+    def test_macro_override_restores_parent_on_stop(self):
+        handler = Mock(pid=1)
+        handler.get_handle.return_value = 5
+        handler.is_minimized.return_value = False
+        restored = []
+        def resize(hwnd, pid, target):
+            return lambda: restored.append(target)
+        with patch.dict(sys.modules, {"whimbox.common.handle_lib": Mock(HANDLE_OBJ=handler)}), \
+                patch.object(res, "resize_game_window", side_effect=resize) as change:
+            with scopes.resolution_session():
+                scopes.prepare_game_resolution(entered_game=True)
+                with self.assertRaises(InterruptedError), scopes.macro_resolution_session("16:10"):
+                    scopes.prepare_game_resolution(entered_game=True)
+                    with scopes.macro_resolution_session("16:10"):
+                        scopes.prepare_game_resolution(entered_game=True)
+                        raise InterruptedError
+                self.assertEqual(restored, [(1920, 1200)])
+                scopes.prepare_game_resolution(entered_game=True)
+            self.assertEqual(change.call_count, 2)
+            self.assertEqual(restored, [(1920, 1200), (1920, 1080)])
+
     def test_game_rejects_resize_rolls_back(self):
         with self.assertRaises(RuntimeError):
-            res.resize_game_window(5, 1)
+            res.resize_game_window(5, 1, scopes.DEFAULT_TARGET)
         self.gui.SetWindowPlacement.assert_called_once()
 
     def test_destroyed_or_replaced_target_is_not_restored(self):
         self.gui.GetClientRect.side_effect = [(0, 0, 2560, 1440)] + [(0, 0, 1920, 1080)] * 2
-        restore = res.resize_game_window(5, 1)
+        restore = res.resize_game_window(5, 1, scopes.DEFAULT_TARGET)
         self.pid.return_value = (2, 999)
         restore()
         self.gui.SetWindowPlacement.assert_not_called()
@@ -70,5 +98,6 @@ class TaskResolutionTests(unittest.TestCase):
                 scopes.prepare_game_resolution()
                 restore.assert_not_called()
                 raise InterruptedError
-            resize.assert_called_once_with(5, 1)
+            resize.assert_called_once_with(5, 1, scopes.DEFAULT_TARGET)
             restore.assert_called_once_with()
+

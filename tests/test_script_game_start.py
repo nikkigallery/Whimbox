@@ -11,7 +11,7 @@ class ScriptGameStartTests(unittest.TestCase):
         self.context = {"stop_event": Event(), "run_id": "script-run"}
         self.success = {"status": "success", "message": ""}
         self.path = object()
-        self.macro = SimpleNamespace(info=SimpleNamespace(name="测试宏"))
+        self.macro = SimpleNamespace(info=SimpleNamespace(name="测试宏", aspect_ratio=None))
 
     def test_route_starts_game_and_enters_before_running(self):
         actions = Mock()

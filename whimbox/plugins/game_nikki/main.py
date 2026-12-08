@@ -3,7 +3,7 @@ from contextlib import nullcontext
 import time
 
 from whimbox.common.handle_lib import HANDLE_OBJ
-from whimbox.common.task_resolution import prepare_game_resolution, resolution_session
+from whimbox.common.task_resolution import macro_resolution_session, prepare_game_resolution, resolution_session
 from whimbox.common.logger import logger
 from whimbox.common.notification import send_notification
 from whimbox.rpc_server import notify_event
@@ -307,7 +307,8 @@ def run_run_macro(session_id: str, input: Dict[str, Any], context: Dict[str, Any
     macro_record = scripts_manager.query_macro(macro_name, is_play_music=False, return_one=True)
     if macro_record is None:
         return _error(f"宏\"{macro_name}\"不存在")
-    return _run_script_with_game(RunMacroTask, session_id, {"macro_filename": macro_record.info.name}, context)
+    with macro_resolution_session(macro_record.info.aspect_ratio):
+        return _run_script_with_game(RunMacroTask, session_id, {"macro_filename": macro_record.info.name}, context)
 
 
 @_with_game_check

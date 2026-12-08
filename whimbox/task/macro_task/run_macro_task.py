@@ -3,7 +3,7 @@ from whimbox.interaction.interaction_core import itt
 from whimbox.common.scripts_manager import *
 from whimbox.common.logger import logger
 import time
-from whimbox.common.scripts_manager import *
+from whimbox.common.task_resolution import macro_resolution_session, prepare_game_resolution
 from whimbox.common.handle_lib import HANDLE_OBJ
 from whimbox.ui.ui import ui_control
 from whimbox.ui.page_assets import *
@@ -32,6 +32,14 @@ class RunMacroTask(TaskTemplate):
 
         self.current_step_index = 0
         self.pressing_keys = set()
+
+    def task_run(self):
+        ratio = self.macro_record.info.aspect_ratio
+        if self.is_play_music or not ratio:
+            return super().task_run()
+        with macro_resolution_session(ratio):
+            prepare_game_resolution(entered_game=True)
+            return super().task_run()
 
     def _find_drag_release_step(self, steps: list[MacroStep], press_index: int):
         """查找可平滑执行的拖拽释放步骤。仅支持 press-gap...-release 简单序列。"""
@@ -215,6 +223,9 @@ class RunMacroTask(TaskTemplate):
             # 普通宏，检查分辨率
             aspect_ratio = self.macro_record.info.aspect_ratio
             _, width, height = HANDLE_OBJ.check_shape()
+            if width <= 0 or height <= 0:
+                self.update_task_result(status=STATE_TYPE_FAILED, message="无法获取游戏窗口分辨率")
+                return STEP_NAME_FINISH
             if aspect_ratio == "16:9" and not (1.70<width/height<1.80):
                 self.update_task_result(status=STATE_TYPE_FAILED, message=f"宏\"{self.macro_record.info.name}\"只支持16:9分辨率，请修改游戏设置")
                 return STEP_NAME_FINISH
