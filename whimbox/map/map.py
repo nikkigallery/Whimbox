@@ -313,7 +313,8 @@ class Map(MiniMap, BigMap):
 
         self.maximize_bigmap_scale()
         switch_success = self._switch_to_area(tp_province, tp_region)
-        itt.delay(0.5, comment="等待地图完全切换完成")
+        # itt.delay(0.5, comment="等待地图完全切换完成")
+        itt.wait_until_stable()
         self.maximize_bigmap_scale() # 切换区域后，地图缩放会变回默认，再给它放大回去
         if not switch_success:
             msg = f"地图切换到'{tp_province}-{tp_region}'失败，请确保已经解锁所有地图，比如“无忧岛、丹青屿这类”"
