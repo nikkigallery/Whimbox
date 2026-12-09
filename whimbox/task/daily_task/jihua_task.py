@@ -16,6 +16,9 @@ from whimbox.common.energy_allocation import DEFAULT_MATERIAL_COST, normalize_ma
 
 target_material_list = ["噗灵", "丝线", "闪亮泡泡"]
 
+AreaJihuaNumOrQualityChooseButton = Area(bounds=(86, 989, 228, 1036), anchor=ANCHOR_BOTTOM_LEFT)
+AreaJihuaNumOrQualityChooseList = Area(bounds=(88, 876, 179, 980), anchor=ANCHOR_BOTTOM_LEFT)
+
 class JihuaTask(TaskTemplate):
     def __init__(self, session_id, target_material=None, cost_material=None, count=None, keep_page=False):
         super().__init__(session_id=session_id, name="jihua_task")
@@ -63,7 +66,7 @@ class JihuaTask(TaskTemplate):
             itt.key_down(keybind.KEYBIND_FORWARD)
             time.sleep(0.8)
             itt.key_up(keybind.KEYBIND_FORWARD)
-            time.sleep(0.2) # 等待弹出按钮
+            time.sleep(2) # 等待弹出按钮
             if itt.get_text_existence(TextJihuatai):
                 itt.key_press(keybind.KEYBIND_INTERACTION)
                 return
@@ -79,7 +82,7 @@ class JihuaTask(TaskTemplate):
         itt.wait_until_stable()
         if not scroll_find_click(AreaJihuaTargetSelect, self.target_material):
             raise Exception(f"未找到激化产物{self.target_material}")
-        itt.wait_until_stable(threshold=0.99)
+        itt.wait_until_stable()
 
 
     @register_step("选择激化素材")
@@ -87,9 +90,9 @@ class JihuaTask(TaskTemplate):
         # 消耗数量最多的材料
         if self.cost_material == DEFAULT_MATERIAL_COST:
             AreaJihuaNumOrQualityChooseButton.click()
-            itt.delay(0.2, comment="等待数量品质选择框出现")
+            itt.wait_until_stable()
             if scroll_find_click(AreaJihuaNumOrQualityChooseList, "数量", need_scroll=False):
-                itt.delay(0.2)
+                itt.wait_until_stable()
                 if not wait_until_appear_then_click(ButtonJihuaSort):
                     self.update_task_result(status=STATE_TYPE_FAILED, message="未找到激化材料排序按钮")
                     return "step9"

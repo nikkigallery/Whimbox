@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from datetime import datetime
 from pathlib import Path
+import keyword
 import re
 
 import cv2
@@ -12,6 +13,8 @@ import numpy as np
 
 
 SUPPORTED_SHAPES = {(1080, 1920), (1200, 1920)}
+AREA_ANCHORS = ("TOP_LEFT", "TOP_CENTER", "TOP_RIGHT", "LEFT_CENTER", "CENTER", "RIGHT_CENTER",
+                "BOTTOM_LEFT", "BOTTOM_CENTER", "BOTTOM_RIGHT", "NONE")
 WINDOW = "Feature Studio"
 CONTROLS = "Thresholds"
 TRACKBARS = (
@@ -37,6 +40,36 @@ def validate_roi(roi: tuple[int, int, int, int] | None, shape: tuple[int, ...]) 
     if w <= 0 or h <= 0 or x < 0 or y < 0 or x + w > shape[1] or y + h > shape[0]:
         raise ValueError("框选区域超出截图范围")
     return roi
+
+
+def _area_offset(shape, anchor):
+    if shape[:2] not in SUPPORTED_SHAPES:
+        raise ValueError("Area 坐标仅支持 1920×1080 或 1920×1200 截图")
+    if anchor not in AREA_ANCHORS:
+        raise ValueError(f"未知锚点：{anchor}")
+    extra = shape[0] - 1080
+    if anchor.startswith("BOTTOM_"):
+        return extra
+    return extra // 2 if anchor in ("CENTER", "LEFT_CENTER", "RIGHT_CENTER") else 0
+
+
+def area_code(name, roi, shape, anchor):
+    x, y, w, h = validate_roi(roi, shape)
+    y -= _area_offset(shape, anchor)
+    if keyword.iskeyword(validate_name(name)):
+        raise ValueError("Area 名称不能是 Python 关键字")
+    return f"{name} = Area(bounds={(x, y, x + w, y + h)}, anchor=ANCHOR_{anchor})"
+
+
+def roi_from_bounds(text, shape, anchor):
+    text = text.strip().replace("，", ",")
+    if (text.startswith("(") and text.endswith(")")) or (text.startswith("[") and text.endswith("]")):
+        text = text[1:-1].strip()
+    parts = text.split(",") if "," in text else text.split()
+    if len(parts) != 4 or not all(re.fullmatch(r"-?[0-9]+", p.strip()) for p in parts):
+        raise ValueError("请输入四个整数：左, 上, 右, 下（不是左, 上, 宽, 高）")
+    x1, y1, x2, y2 = map(int, parts)
+    return validate_roi((x1, y1 + _area_offset(shape, anchor), x2 - x1, y2 - y1), shape)
 
 
 def threshold_mask(image: np.ndarray, mode: str, settings: dict[str, int]) -> np.ndarray:
@@ -184,10 +217,10 @@ class _RoiViewport:
         return preview
 
 
-def select_roi(image: np.ndarray) -> tuple[int, int, int, int] | None:
+def select_roi(image: np.ndarray, roi=None) -> tuple[int, int, int, int] | None:
     title = "Select target - Wheel or +/-: zoom | Right drag: pan | Enter: confirm"
     viewport = _RoiViewport(image)
-    roi = start = pan_start = None
+    start = pan_start = None
     dirty = False
 
     def on_mouse(event, x, y, flags, _userdata):
@@ -269,6 +302,7 @@ def main() -> None:
     parser.add_argument("--image", type=Path, help="从已有截图开始；不指定则按 C 截取游戏画面")
     parser.add_argument("--name", help="保存时使用的特征名，例如 IconDailyRewardFeature1")
     parser.add_argument("--output-dir", type=Path, help="特征图输出目录")
+    parser.add_argument("--area-anchor", choices=AREA_ANCHORS, default="TOP_LEFT", help="生成和预览 Area 的锚点，默认 TOP_LEFT")
     args = parser.parse_args()
 
     from whimbox.common.path_lib import ROOT_PATH
@@ -291,6 +325,7 @@ def main() -> None:
     print("C 截图并自动存原图 | R 框选 | H HSV | G 灰度 | N 原色 | S 保存 | T 实时测试（可重复） | Q 退出")
     print("框选窗口可拖大：滚轮或 +/- 缩放，右键拖动平移，0 恢复全图，Enter 确认，Esc 取消。")
     print("选取 ROI 后调节阈值；预览中白色为保留像素。保存时黑底以外保留原色。")
+    print(f"A 输出现有选区的 Area 代码 | B 从终端输入 Area 坐标并预览 | Area 锚点：{args.area_anchor}")
     try:
         while cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) >= 1:
             settings = read_settings()
@@ -310,7 +345,7 @@ def main() -> None:
                             print(f"阈值提示：{exc}")
                             last_preview_error = str(exc)
                     x, y, w, h = roi
-                    cv2.rectangle(canvas, (x, y), (x + w, y + h), (0, 255, 0), 2)
+                    cv2.rectangle(canvas, (x, y), (x + w - 1, y + h - 1), (0, 255, 0), 1)
             cv2.imshow(WINDOW, canvas)
             key = cv2.waitKey(50) & 0xFF
             if key in (ord("q"), 27):
@@ -324,8 +359,22 @@ def main() -> None:
                     save_png(shot_path, image)
                     print(f"原图已保存：{shot_path}，尺寸 {image.shape[1]}x{image.shape[0]}")
                 elif key == ord("r") and image is not None:
-                    roi = select_roi(image)
-                    print(f"目标区域：{roi}")
+                    selected = select_roi(image, roi)
+                    if selected is not None:
+                        roi = selected
+                        print(f"目标区域（左, 上, 宽, 高）：{roi}")
+                elif key in (ord("a"), ord("b")):
+                    if image is None:
+                        raise ValueError("请先按 C 截图或用 --image 加载截图")
+                    if key == ord("a"):
+                        validate_roi(roi, image.shape)
+                        name = args.name or input("请输入 Area 名称（默认 AreaExample）：").strip() or "AreaExample"
+                        print(area_code(name, roi, image.shape, args.area_anchor))
+                    else:
+                        bounds = input("请输入 Area bounds（左, 上, 右, 下）：")
+                        roi = roi_from_bounds(bounds, image.shape, args.area_anchor)
+                        mode = "raw"
+                        print("已在原图标出范围；按 R 可放大或调整。")
                 elif key in (ord("h"), ord("g"), ord("n")):
                     mode = {ord("h"): "hsv", ord("g"): "gray", ord("n"): "raw"}[key]
                     print(f"模式：{mode}")

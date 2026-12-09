@@ -8,6 +8,7 @@ from whimbox.common.utils.asset_utils import AnchorPosi
 from whimbox.common.utils.img_utils import crop
 from whimbox.interaction.interaction_core import itt
 from whimbox.interaction.interaction_normal import InteractionNormal
+from whimbox.ui.template.posi_manager import Area
 from whimbox.ui.ui_assets import (
     AreaBigMapRegionSelect,
     AreaBlessHuanjingLevelsSelect,
@@ -19,6 +20,16 @@ from whimbox.ui.ui_assets import (
 
 
 class AreaClickCoordinatesTest(unittest.TestCase):
+    def test_explicit_bounds_need_no_image(self):
+        with patch.object(Area, "get_img_path", side_effect=AssertionError("unexpected image lookup")):
+            area = Area("当前曲名", bounds=(248, 489, 825, 561), anchor=ANCHOR_CENTER, expand=True)
+            self.assertEqual(area.name, "当前曲名")
+            self.assertEqual(area.center_position(), [536.5, 525])
+            self.assertEqual(area.position.anchor, ANCHOR_CENTER)
+            self.assertTrue(area.position.expand)
+            with self.assertRaises(ValueError):
+                Area(bounds=(20, 30, 10, 40))
+
     def test_detected_box_clicks_the_pixels_from_the_cropped_frame(self):
         positions = [area.position for area in (
             AreaShopMeauList, AreaShopItem, AreaDialog, AreaBigMapRegionSelect,

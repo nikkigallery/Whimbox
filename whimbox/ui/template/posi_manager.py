@@ -46,9 +46,17 @@ class PosiTemplate(AssetBase):
 
 
 class Area(PosiTemplate):
-    def __init__(self, name=None, anchor=ANCHOR_TOP_LEFT, expand=False):
-        name = get_name_from_caller(depth=2)
-        super().__init__(name, anchor=anchor, expand=expand)
+    def __init__(self, name=None, anchor=ANCHOR_TOP_LEFT, expand=False, *, bounds: tuple[int, int, int, int] | None = None):
+        """bounds 为 1920×1080 基准的 (左, 上, 右, 下)，右、下不含；不传则沿用同名图片。"""
+        if name is None:
+            name = get_name_from_caller(depth=2)
+        position = None
+        if bounds is not None:
+            x1, y1, x2, y2 = bounds
+            if x2 <= x1 or y2 <= y1:
+                raise ValueError(f"{name}: 区域宽高必须大于 0，当前 bounds={bounds}")
+            position = AnchorPosi(x1, y1, x2, y2, anchor=anchor, expand=expand)
+        super().__init__(name, posi=position, anchor=anchor, expand=expand)
     
     def center_position(self):
         return self.position.get_center()

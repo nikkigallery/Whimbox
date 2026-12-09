@@ -4,7 +4,6 @@ import time
 
 from whimbox.common.cvars import ANCHOR_BOTTOM_CENTER, ANCHOR_CENTER
 from whimbox.common.scripts_manager import scripts_manager
-from whimbox.common.utils.asset_utils import AnchorPosi
 from whimbox.common.utils.img_utils import crop
 from whimbox.common.utils.ui_utils import back_to_page_main
 from whimbox.interaction.interaction_core import itt
@@ -14,7 +13,7 @@ from whimbox.map.map import nikki_map
 from whimbox.task.navigation_task.auto_path_task import AutoPathTask
 from whimbox.task.task_template import STEP_NAME_FINISH, STATE_TYPE_FAILED, TaskTemplate, register_step
 from whimbox.ui.page_assets import page_bigmap, page_xhsg
-from whimbox.ui.template.posi_manager import PosiTemplate
+from whimbox.ui.template.posi_manager import Area
 from whimbox.ui.ui import ui_control
 from whimbox.ui.ui_assets import AreaXhsgTaskText, IconBigMapMaxScale, IconXhsgTaskFinished
 
@@ -24,8 +23,8 @@ METEOR_TARGETS = (
     ("星海拾光_召唤流星3", (2518.4, 1570.4)),  # 繁星之滨
     ("星海拾光_召唤流星4", (1783.6, 1804.4)),  # 无界枢纽
 )
-_GO = PosiTemplate(name="流星立即前往", posi=AnchorPosi(375, 675, 1920, 1050, anchor=ANCHOR_BOTTOM_CENTER))
-_TITLE = PosiTemplate(name="呼唤流星标题", posi=AnchorPosi(135, 780, 750, 843, anchor=ANCHOR_BOTTOM_CENTER))
+_GO = Area("流星立即前往", bounds=(375, 675, 1920, 1050), anchor=ANCHOR_BOTTOM_CENTER)
+_TITLE = Area("呼唤流星标题", bounds=(135, 780, 750, 843), anchor=ANCHOR_BOTTOM_CENTER)
 
 
 def select_meteor_route(position):

@@ -50,6 +50,19 @@ class FeatureStudioTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_name("../IconTest")
 
+    def test_area_output_and_input_share_exclusive_bounds_and_anchor(self):
+        bounds = "(1919, 1079, 1920, 1080)"
+        for height, anchor, y in [(1080, "CENTER", 1079), (1200, "CENTER", 1139),
+                                  (1200, "BOTTOM_LEFT", 1199), (1200, "TOP_LEFT", 1079)]:
+            shape = (height, 1920, 3)
+            roi = feature_studio.roi_from_bounds(bounds, shape, anchor)
+            self.assertEqual(roi, (1919, y, 1, 1))
+            self.assertEqual(feature_studio.area_code("AreaTest", roi, shape, anchor),
+                             f"AreaTest = Area(bounds={bounds}, anchor=ANCHOR_{anchor})")
+        for invalid in ["1,2,3", "1,2,1,4", "0,0,1921,1080", "1.2,2,3,4"]:
+            with self.assertRaises(ValueError):
+                feature_studio.roi_from_bounds(invalid, self.image.shape, "TOP_LEFT")
+
     def test_live_match_uses_same_template_as_saved_feature(self):
         for mode in ("raw", "hsv", "gray"):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as folder:

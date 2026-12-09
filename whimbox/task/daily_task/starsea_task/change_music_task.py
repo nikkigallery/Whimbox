@@ -1,27 +1,22 @@
 from whimbox.common.cvars import ANCHOR_BOTTOM_LEFT, ANCHOR_CENTER
 from whimbox.common.keybind import keybind
-from whimbox.common.utils.asset_utils import AnchorPosi
 from whimbox.interaction.interaction_core import itt
 from whimbox.task.task_template import STEP_NAME_FINISH, STATE_TYPE_FAILED, TaskTemplate, register_step
 from whimbox.ui.page_assets import page_gramophone, page_main
-from whimbox.ui.template.posi_manager import PosiTemplate
+from whimbox.ui.template.posi_manager import Area
 from whimbox.ui.ui import ui_control
 from whimbox.ui.ui_assets import TextChangeMusic
 
 
 # 留声机的文字区域，以 1920×1080 为基准；曲目和弹窗相对中心，底栏相对左下角。
-def _area(name, bounds, anchor=ANCHOR_CENTER):
-    return PosiTemplate(name=name, posi=AnchorPosi(*bounds, anchor=anchor))
-
-
-_TRACK = _area("当前曲名", (248, 489, 825, 561))
-_ROWS = [_area("相邻曲名", (x, y - 35, 825, y + 36))
+_TRACK = Area("当前曲名", bounds=(248, 489, 825, 561), anchor=ANCHOR_CENTER)
+_ROWS = [Area("相邻曲名", bounds=(x, y - 35, 825, y + 36), anchor=ANCHOR_CENTER)
          for x, y in ((248, 666), (248, 381), (294, 809), (294, 239))]
-_PLAY = _area("曲目播放按钮", (38, 897, 338, 981), ANCHOR_BOTTOM_LEFT)
-_SWITCH = _area("切换歌单", (818, 897, 1065, 981), ANCHOR_BOTTOM_LEFT)
-_TITLE = _area("唱片详情标题", (810, 144, 1110, 237))
-_ALBUM_PLAY = _area("唱片播放按钮", (578, 789, 938, 882))
-_BADGES = _area("正在播放标记", (383, 633, 1560, 696))
+_PLAY = Area("曲目播放按钮", bounds=(38, 897, 338, 981), anchor=ANCHOR_BOTTOM_LEFT)
+_SWITCH = Area("切换歌单", bounds=(818, 897, 1065, 981), anchor=ANCHOR_BOTTOM_LEFT)
+_TITLE = Area("唱片详情标题", bounds=(810, 144, 1110, 237), anchor=ANCHOR_CENTER)
+_ALBUM_PLAY = Area("唱片播放按钮", bounds=(578, 789, 938, 882), anchor=ANCHOR_CENTER)
+_BADGES = Area("正在播放标记", bounds=(383, 633, 1560, 696), anchor=ANCHOR_CENTER)
 _ALBUM_X = (491, 683, 875, 1067, 1259, 1451)
 _SET, _CANCEL = "设为当前播放", "取消当前播放"
 
