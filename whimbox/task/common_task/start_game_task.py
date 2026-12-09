@@ -20,7 +20,7 @@ class StartGameTask(TaskTemplate):
     @register_step("启动叠纸启动器")
     def step1(self):
         # 判断游戏是否已经在运行
-        HANDLE_OBJ.refresh_handle()
+        HANDLE_OBJ.refresh_handle(include_minimized_game=True)
         if HANDLE_OBJ.get_handle():
             return
         
@@ -67,6 +67,7 @@ class StartGameTask(TaskTemplate):
         launcher_handle.set_foreground()
         launcher_itt = InteractionBGD(launcher_handle)
         retry_time = 30
+        running_deadline = None
         while not self.need_stop() and retry_time > 0:
             time.sleep(1)
             text = launcher_itt.ocr_single_line(AreaLaunchButton).lower()
@@ -75,14 +76,18 @@ class StartGameTask(TaskTemplate):
                 retry_time -= 1
                 continue
             elif "运行中" in text:
-                self.log_to_gui("游戏可能刚关闭，或刚打开运行，请稍等片刻")
-                time.sleep(5)
-                HANDLE_OBJ.refresh_handle()
+                HANDLE_OBJ.refresh_handle(include_minimized_game=True)
                 if HANDLE_OBJ.get_handle():
                     return
-                else:
-                    continue
+                if running_deadline is None:
+                    running_deadline = time.monotonic() + 60
+                    self.log_to_gui("启动器显示游戏运行中，正在等待游戏窗口出现……")
+                elif time.monotonic() >= running_deadline:
+                    self.task_stop("启动器显示游戏运行中，但仍未找到可用的游戏窗口。请手动打开或还原游戏窗口后重试")
+                    return
+                time.sleep(5)
             elif "更新" in text:
+                running_deadline = None
                 self.log_to_gui("更新游戏中……")
                 launcher_handle.set_foreground()
                 launcher_itt.move_and_click(AreaLaunchButton.center_position())
@@ -106,7 +111,7 @@ class StartGameTask(TaskTemplate):
         retry_time = 20
         while not self.need_stop():
             if HANDLE_OBJ.is_alive():
-                if not HANDLE_OBJ.is_foreground():
+                if HANDLE_OBJ.is_minimized() or not HANDLE_OBJ.is_foreground():
                     HANDLE_OBJ.set_foreground()
                 retry_time -= 1
                 shape_ok, width, height = HANDLE_OBJ.check_shape()
@@ -119,7 +124,7 @@ class StartGameTask(TaskTemplate):
                         self.task_stop(f"启动失败，当前游戏分辨率为:{width}x{height}，奇想盒只支持16:9或16:10的分辨率")
                         return
             else:
-                HANDLE_OBJ.refresh_handle()
+                HANDLE_OBJ.refresh_handle(include_minimized_game=True)
             time.sleep(5)
 
     @register_step("准备进入游戏")

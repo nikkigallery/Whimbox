@@ -22,10 +22,12 @@ class WindowsWindowManager(WindowManager):
         self._last_selection_log: tuple | None = None
         self._last_selection_log_at = 0.0
 
-    def find_process(self, process_name: Optional[str], pid: Optional[int]) -> Optional[int]:
+    def find_process(self, process_name: Optional[str], pid: Optional[int], *, include_minimized_game: bool = False) -> Optional[int]:
         """Return an HWND for the given process, or None."""
         if process_name is None and pid is not None:
-            return self._get_hwnd_for_pid(pid)
+            return self._get_hwnd_for_pid(pid) or (
+                self._get_hwnd_for_pid(pid, minimized_game_only=True) if include_minimized_game else None
+            )
         if process_name is not None:
             matching_pids: list[int] = []
             for proc in psutil.process_iter(['pid', 'name']):
@@ -42,6 +44,12 @@ class WindowsWindowManager(WindowManager):
                 for candidate_pid in matching_pids
                 if (hwnd := self._get_hwnd_for_pid(candidate_pid)) is not None
             }
+            if include_minimized_game and not windows:
+                windows = {
+                    candidate_pid: hwnd
+                    for candidate_pid in matching_pids
+                    if (hwnd := self._get_hwnd_for_pid(candidate_pid, minimized_game_only=True)) is not None
+                }
             foreground_pid = None
             try:
                 foreground_hwnd = win32gui.GetForegroundWindow()
@@ -67,13 +75,17 @@ class WindowsWindowManager(WindowManager):
             return selected
         return None
 
-    def _get_hwnd_for_pid(self, pid: int) -> Optional[int]:
+    def _get_hwnd_for_pid(self, pid: int, *, minimized_game_only: bool = False) -> Optional[int]:
         hwnds: list[int] = []
 
         def callback(hwnd: int, _: Any) -> bool:
             try:
                 _, found_pid = win32process.GetWindowThreadProcessId(hwnd)
                 if found_pid == pid and win32gui.IsWindowVisible(hwnd) and win32gui.GetParent(hwnd) == 0:
+                    if minimized_game_only:
+                        if win32gui.IsIconic(hwnd) and win32gui.GetClassName(hwnd) == "UnrealWindow":
+                            hwnds.append(hwnd)
+                        return True
                     left, top, right, bottom = win32gui.GetClientRect(hwnd)
                     if right > left and bottom > top:
                         hwnds.append(hwnd)
@@ -82,6 +94,8 @@ class WindowsWindowManager(WindowManager):
             return True
 
         win32gui.EnumWindows(callback, None)
+        if minimized_game_only:
+            return hwnds[0] if len(hwnds) == 1 else None
         if not hwnds:
             return None
         return max(hwnds, key=lambda hwnd: self._client_area(hwnd))

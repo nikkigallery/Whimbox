@@ -66,6 +66,26 @@ class WindowsWindowSelectionTests(unittest.TestCase):
         ):
             self.assertEqual(self.manager._get_hwnd_for_pid(10), 300)
 
+    def test_startup_can_find_only_the_minimized_game_window(self):
+        with (
+            patch("whimbox.platform.windows.window.win32gui.EnumWindows",
+                  side_effect=lambda callback, arg: [callback(h, arg) for h in (100, 200)]),
+            patch("whimbox.platform.windows.window.win32process.GetWindowThreadProcessId", return_value=(1, 10)),
+            patch("whimbox.platform.windows.window.win32gui.IsWindowVisible", return_value=True),
+            patch("whimbox.platform.windows.window.win32gui.GetParent", return_value=0),
+            patch("whimbox.platform.windows.window.win32gui.GetClientRect", return_value=(0, 0, 0, 0)),
+            patch("whimbox.platform.windows.window.win32gui.IsIconic", return_value=True) as iconic,
+            patch("whimbox.platform.windows.window.win32gui.GetClassName",
+                  side_effect=lambda h: "UnrealWindow" if h == 200 else "Helper"),
+            patch("whimbox.platform.windows.window.psutil.process_iter",
+                  return_value=[SimpleNamespace(info={"pid": 10, "name": "Game.exe"})]),
+            patch.object(self.manager, "_log_window_selection"),
+        ):
+            self.assertIsNone(self.manager.find_process("Game.exe", None))
+            self.assertEqual(self.manager.find_process("Game.exe", None, include_minimized_game=True), 200)
+            iconic.return_value = False
+            self.assertIsNone(self.manager.find_process("Game.exe", None, include_minimized_game=True))
+
 
 class ProcessHandlerSelectionTests(unittest.TestCase):
     def test_no_window_clears_stale_pid_and_cannot_close_by_name(self):
@@ -110,7 +130,7 @@ class ProcessHandlerSelectionTests(unittest.TestCase):
 
         self.assertEqual(handler.get_handle(), 200)
         self.assertEqual(handler.pid, 20)
-        manager.find_process.assert_called_with("Game.exe", 10)
+        manager.find_process.assert_called_with("Game.exe", 10, include_minimized_game=False)
 
     def test_other_foreground_app_does_not_rebind(self):
         manager = Mock()

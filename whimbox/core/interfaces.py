@@ -20,7 +20,7 @@ class WindowManager(ABC):
     """
 
     @abstractmethod
-    def find_process(self, process_name: Optional[str], pid: Optional[int]) -> Any:
+    def find_process(self, process_name: Optional[str], pid: Optional[int], *, include_minimized_game: bool = False) -> Any:
         """Locate a process and return its native handle, or None if not found."""
 
     @abstractmethod

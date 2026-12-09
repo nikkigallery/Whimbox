@@ -16,7 +16,7 @@ from whimbox.common.logger import logger
 class MacOSWindowManager(WindowManager):
     """Implements WindowManager using AppKit/Quartz APIs."""
 
-    def find_process(self, process_name: Optional[str], pid: Optional[int]) -> Any:
+    def find_process(self, process_name: Optional[str], pid: Optional[int], *, include_minimized_game: bool = False) -> Any:
         """Return the NSRunningApplication for the given process, or None."""
         workspace = NSWorkspace.sharedWorkspace()
         for app in workspace.runningApplications():

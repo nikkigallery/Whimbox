@@ -48,9 +48,9 @@ class ProcessHandler:
             if self._mgr.has_foreground_process(self.process_name):
                 self.refresh_handle()
 
-    def refresh_handle(self) -> None:
+    def refresh_handle(self, *, include_minimized_game: bool = False) -> None:
         """Re-locate the process and update the native handle and PID."""
-        native_handle = self._mgr.find_process(self.process_name, self.pid)
+        native_handle = self._mgr.find_process(self.process_name, self.pid, include_minimized_game=include_minimized_game)
 
         if self._mgr.is_alive(native_handle):
             self.pid = self._mgr.get_pid(native_handle, None)
