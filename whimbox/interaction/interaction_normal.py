@@ -100,13 +100,18 @@ class InteractionNormal(InteractionTemplate):
             )
             time.sleep(delay)
 
-    def move_to(self, x: int, y: int, resolution=None, anchor=ANCHOR_TOP_LEFT, relative=False, smooth=False, smooth_duration=0.2):
+    def move_to(self, x: int, y: int, anchor=ANCHOR_TOP_LEFT, relative=False, smooth=False, smooth_duration=0.2):
         x = int(x)
         y = int(y)
         standard_w = 1920
         standard_h = 1080
 
-        scale = (resolution[1] / standard_w) if resolution is not None else 1
+        # A macro can start immediately after a resize, before the next screenshot.
+        hwnd = self.hwnd_handler.get_handle()
+        width, height = self._wm.get_window_size(hwnd, self.hwnd_handler.pid)
+        if not hwnd or width <= 0 or height <= 0:
+            raise RuntimeError("无法获取游戏客户区尺寸，已取消本次鼠标移动")
+        scale = width / standard_w
 
         if relative:
             x = int(x * scale)
@@ -116,7 +121,7 @@ class InteractionNormal(InteractionTemplate):
             else:
                 self._input.mouse_move_relative(x, y)
         else:
-            actual_h = int(resolution[0] / scale) if resolution is not None else standard_h
+            actual_h = int(height / scale)
             if "TOP" in anchor:
                 pass
             elif "BOTTOM" in anchor:
@@ -126,9 +131,7 @@ class InteractionNormal(InteractionTemplate):
 
             x = int(x * scale)
             y = int(y * scale)
-            screen_x, screen_y = self._wm.client_to_screen(
-                self.hwnd_handler.get_handle(), x, y
-            )
+            screen_x, screen_y = self._wm.client_to_screen(hwnd, x, y)
 
             if smooth:
                 self.smooth_move_absolute(screen_x, screen_y, duration=smooth_duration)

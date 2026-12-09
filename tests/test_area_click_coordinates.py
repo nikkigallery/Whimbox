@@ -45,6 +45,7 @@ class AreaClickCoordinatesTest(unittest.TestCase):
         interaction._wm.client_to_screen.side_effect = lambda _, x, y: (x, y)
 
         for width, height in ((1920, 1080), (1920, 1200), (2560, 1600)):
+            interaction._wm.get_window_size.return_value = (width, height)
             # 每个像素保存自己的坐标，便于从实际裁剪结果反查点击位置。
             scale = width / 1920
             frame = np.indices((int(1920 / width * height), 1920), dtype=np.int32).transpose(1, 2, 0)
@@ -54,9 +55,27 @@ class AreaClickCoordinatesTest(unittest.TestCase):
                     with patch.object(itt, "move_and_click") as click:
                         position.click(target_box=(5, 5, 15, 15), offset=(2, 3))
                     (x, y), = click.call_args.args
-                    interaction.move_to(x, y, resolution=(height, width), **click.call_args.kwargs)
+                    interaction.move_to(x, y, **click.call_args.kwargs)
                     self.assertEqual(interaction._input.mouse_set_pos.call_args.args,
                                      (int(expected_x * scale), int(expected_y * scale)))
+
+    def test_move_and_drag_use_current_client_size_without_a_new_capture(self):
+        interaction = object.__new__(InteractionNormal)
+        interaction.hwnd_handler = Mock()
+        interaction._input = Mock()
+        interaction._wm = Mock()
+        interaction._wm.get_window_size.side_effect = [(2560, 1440), (1920, 1080), (1920, 1200), (0, 0)]
+        interaction._wm.client_to_screen.side_effect = lambda _, x, y: (100 + x, 50 + y)
+        interaction.move_to(960, 540)
+        interaction._input.mouse_set_pos.assert_called_with(1380, 770)
+        interaction.move_to(960, 540)
+        interaction._input.mouse_set_pos.assert_called_with(1060, 590)
+        with patch.object(interaction, "smooth_move_absolute") as drag:
+            interaction.move_to(960, 540, anchor=ANCHOR_CENTER, smooth=True)
+            drag.assert_called_once_with(1060, 650, duration=0.2)
+        with self.assertRaises(RuntimeError):
+            interaction.move_to(960, 540)
+        self.assertEqual(interaction._input.mouse_set_pos.call_count, 2)
 
     def test_plain_click_in_expanded_area_keeps_original_anchor(self):
         position = AnchorPosi(900, 700, 1000, 800, anchor=ANCHOR_CENTER, expand=True)

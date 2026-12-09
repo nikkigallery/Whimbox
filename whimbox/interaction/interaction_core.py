@@ -485,16 +485,10 @@ class InteractionBGD:
             position (list): 坐标
             relative (bool): 是否为相对移动。
         """
-        self.operation_lock.acquire()
-        self.itt_exec.move_to(
-            int(position[0]), 
-            int(position[1]),
-            resolution=self.capture_obj.resolution,
-            anchor=anchor,
-            relative=relative,
-            smooth=smooth,
-            smooth_duration=smooth_duration)
-        self.operation_lock.release()
+        with self.operation_lock:
+            self.itt_exec.move_to(
+                int(position[0]), int(position[1]), anchor=anchor,
+                relative=relative, smooth=smooth, smooth_duration=smooth_duration)
 
 
     @before_operation()
@@ -506,14 +500,8 @@ class InteractionBGD:
             type (str, optional): 点击类型。 Defaults to 'left'.
             delay (float, optional): 延迟时间. Defaults to 0.2.
         """
-        self.operation_lock.acquire()
-        self.itt_exec.move_to(
-            int(position[0]), 
-            int(position[1]), 
-            resolution=self.capture_obj.resolution,
-            anchor=anchor,
-            relative=False)
-        self.operation_lock.release()
+        with self.operation_lock:
+            self.itt_exec.move_to(int(position[0]), int(position[1]), anchor=anchor)
         time.sleep(delay)
 
         if type == 'left':
