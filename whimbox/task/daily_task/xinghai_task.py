@@ -158,7 +158,7 @@ class XinghaiTask(TaskTemplate):
     def step3(self):
         def check_task(click_pos):
             itt.move_and_click(click_pos, anchor=ANCHOR_CENTER)
-            time.sleep(0.3)
+            time.sleep(0.5)
             if not itt.get_img_existence(IconXhsgTaskFinished):
                 task_text = "".join(itt.ocr_single_line(AreaXhsgTaskText).split())
                 logger.info(f"任务文本：{task_text}")
@@ -264,4 +264,4 @@ class XinghaiTask(TaskTemplate):
 if __name__ == "__main__":
     xinghai_task = XinghaiTask(session_id="debug")
     # print(xinghai_task.task_run())
-    xinghai_task.step5()
+    xinghai_task.step3()
