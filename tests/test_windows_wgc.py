@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 
 if sys.platform == "win32":
     from whimbox.platform.windows.capture import WindowsCaptureManager
-    from whimbox.platform.windows.wgc import CaptureWorker, client_slice
+    from whimbox.platform.windows.wgc import CaptureWorker, WindowSession, client_slice
 
 
 @unittest.skipUnless(sys.platform == "win32", "Windows capture")
@@ -82,6 +82,59 @@ class WgcTests(unittest.TestCase):
             self.assertEqual(read(), "legacy")
             self.assertIsNone(manager._worker)
 
+    def test_frame_arrived_keeps_only_latest_frame_without_stalling_pool(self):
+        import threading
+        from types import SimpleNamespace
+
+        class FakeFrame:
+            def __init__(self, tag):
+                self.tag = tag
+                self.content_size = SimpleNamespace(width=320, height=180)
+                self.closed = False
+
+            def close(self):
+                self.closed = True
+
+        class BoundedPool:
+            def __init__(self, capacity=2):
+                self.capacity = capacity
+                self.queue = []
+                self.frames = []
+
+            def push(self, tag, session):
+                if len(self.queue) >= self.capacity:
+                    return False  # Simulates WGC dropping new frames when pool is full.
+                frame = FakeFrame(tag)
+                self.frames.append(frame)
+                self.queue.append(frame)
+                session._on_frame_arrived(self, None)
+                return True
+
+            def try_get_next_frame(self):
+                return self.queue.pop(0) if self.queue else None
+
+        session = object.__new__(WindowSession)
+        session.hwnd = 1
+        session.size = (320, 180)
+        session.pool = BoundedPool(capacity=2)
+        session._frame_lock = threading.Lock()
+        session._frame_ready = threading.Event()
+        session._closed = False
+        session._latest_frame = None
+
+        # Push 5 frames while caller is sleeping: pool never fills and only the newest frame survives.
+        for tag in ("f1", "f2", "f3", "f4", "f5"):
+            self.assertTrue(session.pool.push(tag, session))
+
+        self.assertTrue(all(frame.closed for frame in session.pool.frames[:-1]))
+        self.assertFalse(session.pool.frames[-1].closed)
+
+        fake_loop = SimpleNamespace(run_until_complete=lambda value: value)
+        with patch("whimbox.platform.windows.wgc._client_slice", return_value=(slice(0, 180), slice(0, 320))), \
+             patch.object(session, "_pixels", new=lambda frame, _ys, _xs: frame.tag):
+            self.assertEqual(session.read(fake_loop), "f5")
+        self.assertTrue(session.pool.frames[-1].closed)
+
     @unittest.skipUnless(os.getenv("WHIMBOX_WGC_SMOKE") == "1", "requires interactive Windows desktop")
     def test_real_window(self):
         import ctypes
@@ -92,18 +145,25 @@ class WgcTests(unittest.TestCase):
         wc = win32gui.WNDCLASS()
         wc.hInstance = win32api.GetModuleHandle(None)
         wc.lpszClassName = "WhimboxWgcSmoke"
-        brush = win32gui.CreateSolidBrush(win32api.RGB(20, 100, 250))
-        self.addCleanup(win32gui.DeleteObject, brush)
+        current_brush = [win32gui.CreateSolidBrush(win32api.RGB(20, 100, 250))]
+        brushes = list(current_brush)
+        self.addCleanup(lambda: [win32gui.DeleteObject(b) for b in brushes])
+
+        def set_color(r, g, b):
+            brush = win32gui.CreateSolidBrush(win32api.RGB(r, g, b))
+            brushes.append(brush)
+            current_brush[0] = brush
+
         def paint(hwnd, msg, wp, lp):
             if msg == win32con.WM_PAINT:
                 dc, ps = win32gui.BeginPaint(hwnd)
                 try:
-                    win32gui.FillRect(dc, win32gui.GetClientRect(hwnd), brush)
+                    win32gui.FillRect(dc, win32gui.GetClientRect(hwnd), current_brush[0])
                 finally:
                     win32gui.EndPaint(hwnd, ps)
                 return 0
             if msg == win32con.WM_PRINTCLIENT:
-                win32gui.FillRect(wp, win32gui.GetClientRect(hwnd), brush)
+                win32gui.FillRect(wp, win32gui.GetClientRect(hwnd), current_brush[0])
                 return 0
             return win32gui.DefWindowProc(hwnd, msg, wp, lp)
         wc.lpfnWndProc = paint
@@ -139,3 +199,18 @@ class WgcTests(unittest.TestCase):
                     pass
                 self.assertLess(time.monotonic(), deadline, "WGC client pixels or dimensions wrong")
                 time.sleep(0.02)
+
+        # Repaint several times without calling read() (simulating sleep between checks).
+        # The very first read() must see the final color, not stale earlier frames.
+        for rgb in ((220, 40, 40), (40, 220, 40), (240, 220, 40), (180, 40, 220)):
+            set_color(*rgb)
+            win32gui.InvalidateRect(hwnd, None, True)
+            win32gui.UpdateWindow(hwnd)
+            win32gui.PumpWaitingMessages()
+            time.sleep(0.08)
+        time.sleep(0.15)
+        win32gui.PumpWaitingMessages()
+        frame = worker.read((hwnd, os.getpid()))
+        for y, x in [(12, 12), (-13, -13)]:
+            for pixel, target in zip(frame[y, x, :3], (220, 40, 180)):
+                self.assertLess(abs(int(pixel) - target), 12, f"got stale WGC frame pixel {frame[y, x, :3]}")

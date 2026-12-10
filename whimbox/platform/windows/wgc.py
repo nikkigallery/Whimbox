@@ -74,6 +74,11 @@ class WindowSession:
         self.hwnd = hwnd
         self._resources = ExitStack()
         self._com = False
+        self._frame_lock = threading.Lock()
+        self._frame_ready = threading.Event()
+        self._closed = False
+        self._latest_frame = None
+        self._token = None
         try:
             _ensure_process_mta()
             hr = ctypes.windll.combase.RoInitialize(1)  # RO_INIT_MULTITHREADED
@@ -95,8 +100,14 @@ class WindowSession:
             self.size = size.width, size.height
             self.pool = Direct3D11CaptureFramePool.create_free_threaded(self.device, self.format, 2, size)
             self._resources.callback(self.pool.close)
+            self._resources.callback(self._clear_latest_frame)
+            # Drain arriving frames continuously so the 2-buffer pool never fills with stale frames
+            # while the caller sleeps between captures.
+            self._token = self.pool.add_frame_arrived(self._on_frame_arrived)
+            self._resources.callback(self._detach_frame_arrived)
             self.session = self.pool.create_capture_session(self.item)
             self._resources.callback(self.session.close)
+            self._resources.callback(self._mark_closed)
             for option in ("is_cursor_capture_enabled", "is_border_required"):
                 try:
                     setattr(self.session, option, False)
@@ -106,6 +117,58 @@ class WindowSession:
         except BaseException:
             self.close()
             raise
+
+    def _mark_closed(self):
+        with self._frame_lock:
+            self._closed = True
+            self._frame_ready.set()
+
+    def _detach_frame_arrived(self):
+        if self._token is not None and self.pool is not None:
+            token = self._token
+            self._token = None
+            try:
+                self.pool.remove_frame_arrived(token)
+            except Exception:
+                pass
+
+    def _clear_latest_frame(self):
+        with self._frame_lock:
+            if self._latest_frame is not None:
+                self._latest_frame.close()
+                self._latest_frame = None
+            self._frame_ready.clear()
+
+    def _drain_pool_locked(self, pool):
+        updated = False
+        while True:
+            try:
+                newer = pool.try_get_next_frame()
+            except Exception:
+                break
+            if newer is None:
+                break
+            if self._latest_frame is not None:
+                self._latest_frame.close()
+            self._latest_frame = newer
+            updated = True
+        return updated
+
+    def _on_frame_arrived(self, sender, _args):
+        with self._frame_lock:
+            if self._closed:
+                return
+            if self._drain_pool_locked(sender):
+                self._frame_ready.set()
+
+    def _take_latest_frame(self):
+        with self._frame_lock:
+            if not self._closed and self.pool is not None:
+                self._drain_pool_locked(self.pool)
+            frame = self._latest_frame
+            self._latest_frame = None
+            self._frame_ready.clear()
+            return frame
 
     def close(self):
         try:
@@ -119,16 +182,15 @@ class WindowSession:
 
     def read(self, loop):
         deadline = time.monotonic() + 0.35
-        while time.monotonic() < deadline:
-            frame = self.pool.try_get_next_frame()
+        while True:
+            frame = self._take_latest_frame()
             if frame is None:
-                time.sleep(0.004)
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("no new WGC frame")
+                self._frame_ready.wait(timeout=remaining)
                 continue
             try:
-                newer = self.pool.try_get_next_frame()
-                if newer is not None:
-                    frame.close()
-                    frame = newer
                 size = frame.content_size
                 dimensions = size.width, size.height
                 if min(dimensions) <= 0:
@@ -139,9 +201,13 @@ class WindowSession:
             finally:
                 frame.close()
             # A frame which announces a resize may still have the old backing surface.
-            self.pool.recreate(self.device, self.format, 2, size)
-            self.size = dimensions
-        raise TimeoutError("no new WGC frame")
+            with self._frame_lock:
+                if self._latest_frame is not None:
+                    self._latest_frame.close()
+                    self._latest_frame = None
+                self._frame_ready.clear()
+                self.pool.recreate(self.device, self.format, 2, size)
+                self.size = dimensions
 
     @staticmethod
     async def _pixels(frame, ys, xs):
