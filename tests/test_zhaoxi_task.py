@@ -212,6 +212,33 @@ class ZhaoxiEnergyAllocationTest(unittest.TestCase):
                 self.assertEqual(task.bless_sparkle_full, full)
                 self.assertEqual(task.current_score, 300)
 
+    def test_unplanned_realms_set_to_skip_are_not_run(self):
+        task = self.make_task(100, [
+            zhaoxi.DAILY_TASK_JIHUA, zhaoxi.DAILY_TASK_GET_BLESS,
+            zhaoxi.DAILY_TASK_MONSTER, zhaoxi.DAILY_TASK_PICKUP,
+        ])
+        with (patch.object(zhaoxi.global_config, "get", return_value="不做"),
+              patch.object(zhaoxi, "AutoPathTask") as pickup,
+              patch.object(zhaoxi.daily_task, "JihuaTask") as material,
+              patch.object(zhaoxi.daily_task, "BlessTask") as bless,
+              patch.object(zhaoxi.daily_task, "MonsterTask") as monster):
+            pickup.return_value.task_run.return_value = TaskResult()
+            task.step3()
+        pickup.return_value.task_run.assert_called_once()
+        material.assert_not_called()
+        bless.assert_not_called()
+        monster.assert_not_called()
+        self.assertEqual(task.current_score, 300)
+        self.assertEqual(task.done_task_names, [zhaoxi.DAILY_TASK_PICKUP])
+
+    def test_planned_realm_still_counts_when_default_preference_is_skip(self):
+        task = self.make_task(300, [zhaoxi.DAILY_TASK_GET_BLESS], planned=["bless"])
+        with (patch.object(zhaoxi.global_config, "get", return_value="不做"),
+              patch.object(zhaoxi.daily_task, "BlessTask") as bless):
+            task.step3()
+        bless.assert_not_called()
+        self.assertEqual(task.current_score, 500)
+
 
 if __name__ == "__main__":
     unittest.main()

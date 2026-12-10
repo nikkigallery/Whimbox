@@ -33,3 +33,35 @@ class DoubleActivityTests(unittest.TestCase):
             steps = bonus.iter_energy_steps(self.plan, {"double_priority": False}, {}, lambda: False, print)
             self.assertEqual([s for s, _ in steps], self.plan)
             scan.assert_not_called()
+
+    def test_skip_option_skips_double_activity_for_selected_realms(self):
+        prefs = {
+            "double_priority": True,
+            "default_monster": "不做",
+            "default_bless": "不做",
+            "material_cost": "不做",
+        }
+        messages = []
+        with patch.object(bonus, "detect_active", return_value=["monster", "bless", "material"]), \
+             patch.object(bonus, "_bonus_item") as bonus_item:
+            steps = list(bonus.iter_energy_steps(self.plan, prefs, {}, lambda: False, messages.append))
+        self.assertEqual([s for s, _ in steps], self.plan)
+        bonus_item.assert_not_called()
+        self.assertEqual(messages, [
+            "魔物试炼：已设置不做，跳过双倍活动",
+            "灵感迸发：已设置不做，跳过双倍活动",
+            "超级激化：已设置不做，跳过双倍活动",
+        ])
+
+    def test_all_realms_skipped_without_weekly_never_opens_map(self):
+        plan_without_weekly = self.plan[1:]
+        prefs = {
+            "double_priority": True,
+            "default_monster": "不做",
+            "default_bless": "不做",
+            "material_cost": "不做",
+        }
+        with patch.object(bonus, "detect_active") as scan:
+            steps = list(bonus.iter_energy_steps(plan_without_weekly, prefs, {}, lambda: False, lambda _: None))
+        self.assertEqual([s for s, _ in steps], plan_without_weekly)
+        scan.assert_not_called()

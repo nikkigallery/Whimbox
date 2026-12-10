@@ -10,7 +10,7 @@ import time
 from whimbox.common.utils.ui_utils import *
 from whimbox.task.daily_task.cvar import *
 from whimbox.common.logger import logger
-from whimbox.common.energy_allocation import DEFAULT_MATERIAL_COST, energy_options, DEFAULT_LEVELS
+from whimbox.common.energy_allocation import DEFAULT_MATERIAL_COST, SKIP_REALM_OPTION, energy_options, DEFAULT_LEVELS
 from whimbox.task.navigation_task.auto_path_task import AutoPathTask
 from whimbox.task.photo_task.daily_photo_task import DailyPhotoTask
 from whimbox.task import daily_task
@@ -196,22 +196,32 @@ class ZhaoxiTask(TaskTemplate):
             return 0  # 先计入预计由体力分配完成的分数。
         return 2 if realm is not None else 1  # 普通心愿优先，缺少的幻境最后才补。
 
+    def _configured_realm_preference(self, realm):
+        if realm == "material":
+            return global_config.get("OneDragonEnergyAllocation", "material_cost", DEFAULT_MATERIAL_COST)
+        return global_config.get("OneDragonEnergyAllocation", "default_" + realm, DEFAULT_LEVELS[realm])
+
+    def _is_fallback_realm_skipped(self, realm):
+        return self._configured_realm_preference(realm) == SKIP_REALM_OPTION
+
     def _run_fallback_realm(self, realm):
+        configured = self._configured_realm_preference(realm)
+        if configured == SKIP_REALM_OPTION:
+            return None
         if realm == "material":
             self.log_to_gui("补做朝夕心愿：素材激化幻境，兑换闪亮泡泡 1次")
             return daily_task.JihuaTask(
                 session_id=self.session_id, target_material="闪亮泡泡",
-                cost_material=global_config.get("OneDragonEnergyAllocation", "material_cost", DEFAULT_MATERIAL_COST), count=1,
+                cost_material=configured, count=1,
             ).task_run()
 
         task_class = daily_task.BlessTask if realm == "bless" else daily_task.MonsterTask
         if self.need_stop():
             return TaskResult(status=STATE_TYPE_STOP)
         levels = energy_options()[realm][::-1]
-        preferred = global_config.get("OneDragonEnergyAllocation", "default_" + realm, DEFAULT_LEVELS[realm])
-        if preferred in levels:
-            levels.remove(preferred)
-            levels.insert(0, preferred)
+        if configured in levels:
+            levels.remove(configured)
+            levels.insert(0, configured)
         if not levels:
             return None
         self.log_to_gui(f"补做朝夕心愿：从{levels[0]}开始查找，挑战 1次")
@@ -257,6 +267,9 @@ class ZhaoxiTask(TaskTemplate):
                 if realm in self.planned_realm_types:
                     self.log_to_gui(f"体力分配已安排「{task_name}」，先计入预计分数")
                     self.current_score += wish["score"]
+                    continue
+                if self._is_fallback_realm_skipped(realm):
+                    self.log_to_gui(f"「{task_name}」已设置不做，跳过补做")
                     continue
                 result = self._run_fallback_realm(realm)
                 if result is None:

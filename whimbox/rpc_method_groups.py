@@ -7,7 +7,7 @@ from typing import Any, Dict
 
 from whimbox.common.custom_flow import get_custom_flow_state, save_custom_flow_state
 from whimbox.common.energy_allocation import (
-    DEFAULT_ITEMS, DEFAULT_MATERIAL_COST, energy_options, material_cost_options,
+    DEFAULT_ITEMS, default_level_options, energy_options, material_cost_options,
     normalize_energy_items, normalize_material_cost, realm_preferences,
 )
 from whimbox.common.path_lib import ASSETS_PATH
@@ -92,14 +92,17 @@ def handle_config_method(method: str, params: Dict[str, Any]) -> Any:
             items = normalize_energy_items(raw)
         except ValueError:
             items = normalize_energy_items(DEFAULT_ITEMS)
-        try:
-            material_cost = normalize_material_cost(global_config.get(
-                "OneDragonEnergyAllocation", "material_cost", DEFAULT_MATERIAL_COST
-            ))
-        except ValueError:
-            material_cost = DEFAULT_MATERIAL_COST
-        return {**realm_preferences(global_config), "items": items, "material_cost": material_cost,
-                "options": {**energy_options(), "material_cost": material_cost_options()}}
+        options = energy_options()
+        return {
+            **realm_preferences(global_config),
+            "items": items,
+            "options": {
+                **options,
+                "default_monster": default_level_options("monster", options),
+                "default_bless": default_level_options("bless", options),
+                "material_cost": material_cost_options(),
+            },
+        }
 
     if method == "one_dragon.energy.update":
         if not {"items", "material_cost", "default_monster", "default_bless", "double_priority"}.intersection(params):
@@ -111,10 +114,11 @@ def handle_config_method(method: str, params: Dict[str, Any]) -> Any:
             if type(params["double_priority"]) is not bool:
                 raise ValueError("双倍活动优先必须是布尔值")
             updates["double_priority"] = str(params["double_priority"]).lower()
+        options = energy_options()
         for kind in ("bless", "monster"):
             key = "default_" + kind
             if key in params:
-                if params[key] not in energy_options()[kind]:
+                if not isinstance(params[key], str) or params[key] not in default_level_options(kind, options):
                     raise ValueError(f"不支持的默认关卡: {params[key]}")
                 updates[key] = params[key]
         for key, value in updates.items():

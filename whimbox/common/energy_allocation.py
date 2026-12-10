@@ -7,6 +7,7 @@ from whimbox.common.path_lib import ASSETS_PATH
 
 
 DEFAULT_MATERIAL_COST = "数量最多的材料"
+SKIP_REALM_OPTION = "不做"
 
 
 DEFAULT_ITEMS = [
@@ -36,6 +37,11 @@ def energy_options():
 DEFAULT_LEVELS = {"monster": "无畏心芒", "bless": "理想之城"}
 
 
+def default_level_options(kind, options=None):
+    source = energy_options() if options is None else options
+    return [SKIP_REALM_OPTION, *source[kind]]
+
+
 def realm_preferences(config):
     section = "OneDragonEnergyAllocation"
     options = energy_options()
@@ -43,14 +49,27 @@ def realm_preferences(config):
     for kind, default in DEFAULT_LEVELS.items():
         key = "default_" + kind
         value = config.get(section, key, default)
-        prefs[key] = value if value in options[kind] else default
+        prefs[key] = value if value in default_level_options(kind, options) else default
+    raw_cost = config.get(section, "material_cost", DEFAULT_MATERIAL_COST)
+    try:
+        prefs["material_cost"] = normalize_material_cost(raw_cost)
+    except ValueError:
+        prefs["material_cost"] = DEFAULT_MATERIAL_COST
     return prefs
+
+
+def is_realm_skipped(kind, prefs):
+    if kind == "material":
+        return prefs.get("material_cost") == SKIP_REALM_OPTION
+    if kind in DEFAULT_LEVELS:
+        return prefs.get("default_" + kind) == SKIP_REALM_OPTION
+    return False
 
 
 def material_cost_options():
     with open(os.path.join(ASSETS_PATH, "material.json"), encoding="utf-8") as file:
         materials = json.load(file)
-    return [DEFAULT_MATERIAL_COST] + [
+    return [SKIP_REALM_OPTION, DEFAULT_MATERIAL_COST] + [
         name for name, data in materials.items() if data.get("jihua") is True
     ]
 

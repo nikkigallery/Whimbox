@@ -7,9 +7,11 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from whimbox.common.energy_allocation import (
-    DEFAULT_ITEMS, DEFAULT_MATERIAL_COST, energy_options, material_cost_options,
-    normalize_energy_items, normalize_material_cost,
+    DEFAULT_ITEMS, DEFAULT_MATERIAL_COST, SKIP_REALM_OPTION, default_level_options,
+    energy_options, material_cost_options, normalize_energy_items, normalize_material_cost,
+    realm_preferences,
 )
+from whimbox import rpc_method_groups
 from whimbox.task.daily_task import energy_count
 from whimbox.task.daily_task import all_in_one_task as dragon
 from whimbox.task.daily_task.all_in_one_task import AllInOneTask, STEP_RESULT_SUCCESS
@@ -57,13 +59,85 @@ class EnergyAllocationTests(unittest.TestCase):
 
     def test_material_cost_is_single_valid_choice(self):
         options = material_cost_options()
-        self.assertEqual(options[0], DEFAULT_MATERIAL_COST)
+        self.assertEqual(options[:2], [SKIP_REALM_OPTION, DEFAULT_MATERIAL_COST])
         self.assertIn("星荧草", options)
+        self.assertEqual(normalize_material_cost(SKIP_REALM_OPTION), SKIP_REALM_OPTION)
         self.assertEqual(normalize_material_cost("星荧草"), "星荧草")
         with self.assertRaises(ValueError):
             normalize_material_cost(["星荧草", "纽扣松果"])
         with self.assertRaises(ValueError):
             normalize_material_cost("不存在的材料")
+
+    def test_skip_option_only_allowed_for_default_realm_preferences(self):
+        options = energy_options()
+        for kind in ("weekly", "monster", "bless", "material"):
+            self.assertNotIn(SKIP_REALM_OPTION, options[kind])
+        self.assertEqual(default_level_options("monster", options)[0], SKIP_REALM_OPTION)
+        self.assertEqual(default_level_options("bless", options)[0], SKIP_REALM_OPTION)
+
+        bad_items = copy.deepcopy(DEFAULT_ITEMS)
+        bad_items[1]["target"] = SKIP_REALM_OPTION
+        with self.assertRaises(ValueError):
+            normalize_energy_items(bad_items)
+
+        class FakeConfig:
+            def __init__(self):
+                self.values = {
+                    ("OneDragonEnergyAllocation", "double_priority"): True,
+                    ("OneDragonEnergyAllocation", "default_monster"): SKIP_REALM_OPTION,
+                    ("OneDragonEnergyAllocation", "default_bless"): SKIP_REALM_OPTION,
+                    ("OneDragonEnergyAllocation", "material_cost"): SKIP_REALM_OPTION,
+                    ("OneDragonEnergyAllocation", "items"): copy.deepcopy(DEFAULT_ITEMS),
+                }
+
+            def get_bool(self, section, key, default=False):
+                return bool(self.values.get((section, key), default))
+
+            def get(self, section, key, default=None):
+                return self.values.get((section, key), default)
+
+            def set(self, section, key, value):
+                self.values[(section, key)] = value
+
+            def save(self):
+                return True
+
+        fake_config = FakeConfig()
+        self.assertEqual(
+            realm_preferences(fake_config),
+            {
+                "double_priority": True,
+                "default_monster": SKIP_REALM_OPTION,
+                "default_bless": SKIP_REALM_OPTION,
+                "material_cost": SKIP_REALM_OPTION,
+            },
+        )
+        with patch.object(rpc_method_groups, "global_config", fake_config):
+            state = rpc_method_groups.handle_config_method("one_dragon.energy.get", {})
+            self.assertEqual(state["default_monster"], SKIP_REALM_OPTION)
+            self.assertEqual(state["default_bless"], SKIP_REALM_OPTION)
+            self.assertEqual(state["material_cost"], SKIP_REALM_OPTION)
+            self.assertEqual(state["options"]["default_monster"][0], SKIP_REALM_OPTION)
+            self.assertEqual(state["options"]["default_bless"][0], SKIP_REALM_OPTION)
+            self.assertEqual(state["options"]["material_cost"][0], SKIP_REALM_OPTION)
+            self.assertNotIn(SKIP_REALM_OPTION, state["options"]["monster"])
+            self.assertNotIn(SKIP_REALM_OPTION, state["options"]["bless"])
+
+            result = rpc_method_groups.handle_config_method(
+                "one_dragon.energy.update",
+                {
+                    "default_monster": SKIP_REALM_OPTION,
+                    "default_bless": SKIP_REALM_OPTION,
+                    "material_cost": SKIP_REALM_OPTION,
+                },
+            )
+            self.assertEqual(result, {"ok": True})
+
+    def test_jihua_task_falls_back_when_default_material_cost_is_skip(self):
+        from whimbox.task.daily_task import jihua_task
+        with patch.object(jihua_task.global_config, "get", return_value=SKIP_REALM_OPTION):
+            task = jihua_task.JihuaTask(session_id="test", target_material="闪亮泡泡")
+        self.assertEqual(task.cost_material, DEFAULT_MATERIAL_COST)
 
     def test_legacy_material_migration_keeps_custom_primary_only(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -112,6 +186,7 @@ class EnergyAllocationTests(unittest.TestCase):
         selected = ["创造的空洞", "奇格格达", "卷卷"]
         task.energy_items = [{**DEFAULT_ITEMS[0], "target": selected}]
         task.default_step_states = {}
+        task.step_errors = {}
         task.bless_sparkle_full = False
         task.need_stop = lambda: False
         task.log_to_gui = lambda message: None
@@ -128,6 +203,7 @@ class EnergyAllocationTests(unittest.TestCase):
         task.energy_items = copy.deepcopy(DEFAULT_ITEMS)
         task.energy_items[0]["enabled"] = False
         task.default_step_states = {}
+        task.step_errors = {}
         task.bless_sparkle_full = False
         task.need_stop = lambda: False
         messages = []

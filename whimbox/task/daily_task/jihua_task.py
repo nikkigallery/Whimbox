@@ -12,7 +12,7 @@ from whimbox.common.utils.ui_utils import *
 from whimbox.common.cvars import DEBUG_MODE
 from whimbox.common.keybind import keybind
 from whimbox.task.daily_task.energy_count import select_energy_count
-from whimbox.common.energy_allocation import DEFAULT_MATERIAL_COST, normalize_material_cost
+from whimbox.common.energy_allocation import DEFAULT_MATERIAL_COST, SKIP_REALM_OPTION, normalize_material_cost
 
 target_material_list = ["噗灵", "丝线", "闪亮泡泡"]
 
@@ -35,6 +35,9 @@ class JihuaTask(TaskTemplate):
             self.cost_material = normalize_material_cost(configured_cost)
         except ValueError:
             logger.warning(f"激化消耗材料配置无效，恢复默认值: {configured_cost}")
+            self.cost_material = DEFAULT_MATERIAL_COST
+        if self.cost_material == SKIP_REALM_OPTION:
+            logger.info(f"默认激化消耗材料设为{SKIP_REALM_OPTION}，本次素材激化改用{DEFAULT_MATERIAL_COST}")
             self.cost_material = DEFAULT_MATERIAL_COST
 
     @register_step("正在前往素材激化幻境")

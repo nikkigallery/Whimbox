@@ -5,6 +5,7 @@ import cv2
 import numpy as np
 
 from whimbox.api.ocr_rapid import ocr
+from whimbox.common.energy_allocation import is_realm_skipped
 from whimbox.interaction.interaction_core import itt
 from whimbox.ui.ui import ui_control
 from whimbox.ui.page_assets import (page_daily_task, page_huanjing, page_huanjing_jihua,
@@ -76,6 +77,8 @@ def quota_from_text(kind, text):
 
 
 def _bonus_item(kind, prefs, stopped, weekly_targets=()):
+    if is_realm_skipped(kind, prefs):
+        return None
     if kind == "weekly":
         target, cost = list(weekly_targets), 60
     elif kind == "material":
@@ -122,7 +125,11 @@ def credited_runs(item, log):
 def iter_energy_steps(enabled, prefs, credits, stopped, log):
     weekly = [s for s in enabled if s["type"] == "weekly"]
     rest = [s for s in enabled if s["type"] != "weekly"]
-    if prefs["double_priority"] and not stopped():
+    weekly_targets = weekly[0]["target"] if weekly else []
+    has_bonus_candidate = bool(weekly_targets) or any(
+        not is_realm_skipped(kind, prefs) for kind in ("material", "bless", "monster")
+    )
+    if prefs["double_priority"] and has_bonus_candidate and not stopped():
         try:
             active = detect_active()
         except Exception as exc:
@@ -131,11 +138,13 @@ def iter_energy_steps(enabled, prefs, credits, stopped, log):
         for kind in active:
             if stopped():
                 return
+            if kind == "weekly" and not weekly_targets:
+                continue
+            if is_realm_skipped(kind, prefs):
+                log(f"{LABELS[kind]}：已设置不做，跳过双倍活动")
+                continue
             try:
-                targets = weekly[0]["target"] if weekly else []
-                if kind == "weekly" and not targets:
-                    continue
-                item = _bonus_item(kind, prefs, stopped, targets)
+                item = _bonus_item(kind, prefs, stopped, weekly_targets)
             except Exception as exc:
                 log(f"{LABELS[kind]}双倍额度识别异常：{exc}")
                 continue
