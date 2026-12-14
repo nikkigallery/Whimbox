@@ -27,12 +27,16 @@ class TaskResolutionTests(unittest.TestCase):
         self.gui.GetClassName.return_value = "UnrealWindow"
         self.gui.GetWindowLong.return_value = res._FRAME
         self.gui.GetWindowPlacement.return_value = (0, 3, (0, 0), (0, 0), (-2200, 40, -100, 1320))
+        self.gui.GetWindowRect.return_value = (-2560, 0, 0, 1440)
         self.gui.GetClientRect.return_value = (0, 0, 2560, 1440)
+        self.gui.IsWindowVisible.return_value = True
+        self.gui.IsIconic.return_value = False
+        self.gui.IsZoomed.return_value = True
         self.monitor = {"Monitor": (-2560, 0, 0, 1440), "Work": (-2560, 0, 0, 1400)}
         api.GetMonitorInfo.return_value = self.monitor
 
     def test_maximized_secondary_monitor_restored(self):
-        self.gui.GetClientRect.side_effect = [(0, 0, 2560, 1440)] + [(0, 0, 1920, 1080)] * 4
+        self.gui.GetClientRect.side_effect = [(0, 0, 2560, 1440)] + [(0, 0, 1920, 1080)] * 4 + [(0, 0, 2560, 1440)]
         restore = res.resize_game_window(5, 1, scopes.DEFAULT_TARGET)
         self.gui.SetWindowPos.assert_called_once_with(5, 0, -2240, 160, 1920, 1080, res._FLAGS)
         restore()
@@ -48,7 +52,7 @@ class TaskResolutionTests(unittest.TestCase):
         self.gui.SetWindowLong.assert_not_called()
 
     def test_legacy_macro_uses_1200_pixels(self):
-        self.gui.GetClientRect.side_effect = [(0, 0, 1920, 1080)] + [(0, 0, 1920, 1200)] * 4
+        self.gui.GetClientRect.side_effect = [(0, 0, 1920, 1080)] + [(0, 0, 1920, 1200)] * 4 + [(0, 0, 1920, 1080)]
         self.capture.return_value.shape = (1200, 1920, 4)
         restore = res.resize_game_window(5, 1, (1920, 1200))
         self.gui.SetWindowPos.assert_called_once_with(5, 0, -2240, 100, 1920, 1200, res._FLAGS)
@@ -155,4 +159,40 @@ class TaskResolutionTests(unittest.TestCase):
                 raise InterruptedError
             resize.assert_called_once_with(5, 1, scopes.DEFAULT_TARGET)
             restore.assert_called_once_with()
+
+    def test_borderless_normal_restores_via_saved_rect_ignoring_stale_placement(self):
+        self.gui.GetWindowLong.side_effect = lambda h, index: 0x94000000 if index == res.c.GWL_STYLE else 0x40000
+        self.gui.GetWindowPlacement.return_value = (0, res.c.SW_SHOWNORMAL, (-1, -1), (-1, -1), (-32000, -32000, -31000, -31000))
+        self.gui.GetWindowRect.return_value = (-2560, 0, 0, 1440)
+        self.gui.GetClientRect.side_effect = [(0, 0, 2560, 1440)] + [(0, 0, 1920, 1080)] * 4 + [(0, 0, 2560, 1440)] * 2
+        restore = res.resize_game_window(5, 1, scopes.DEFAULT_TARGET)
+        self.gui.SetWindowPos.reset_mock()
+        restore()
+        self.gui.SetWindowPlacement.assert_not_called()
+        self.gui.SetWindowPos.assert_called_once_with(5, 0, -2560, 0, 2560, 1440, res._FLAGS)
+
+    def test_offscreen_saved_rect_is_pulled_onto_online_monitor(self):
+        self.gui.GetWindowLong.side_effect = lambda h, index: 0x94000000 if index == res.c.GWL_STYLE else 0x40000
+        self.gui.GetWindowPlacement.return_value = (0, res.c.SW_SHOWNORMAL, (-1, -1), (-1, -1), (-2560, 0, 0, 1440))
+        self.gui.GetWindowRect.return_value = (-2560, 0, 0, 1440)
+        self.gui.GetClientRect.side_effect = [(0, 0, 2560, 1440)] + [(0, 0, 1920, 1080)] * 4 + [(0, 0, 1920, 1080)] * 2
+        restore = res.resize_game_window(5, 1, scopes.DEFAULT_TARGET)
+        # Simulate secondary monitor disconnected before restore; only 1920x1080 primary remains.
+        self.monitor.update(Monitor=(0, 0, 1920, 1080), Work=(0, 0, 1920, 1040))
+        self.gui.GetWindowRect.return_value = (0, 0, 1920, 1080)
+        self.gui.SetWindowPos.reset_mock()
+        restore()
+        self.gui.SetWindowPlacement.assert_not_called()
+        self.gui.SetWindowPos.assert_called_once_with(5, 0, 0, 0, 1920, 1080, res._FLAGS)
+
+    def test_hidden_or_minimized_after_restore_is_made_visible(self):
+        self.gui.GetWindowLong.side_effect = lambda h, index: 0x94000000 if index == res.c.GWL_STYLE else 0x40000
+        self.gui.GetWindowPlacement.return_value = (0, res.c.SW_SHOWNORMAL, (-1, -1), (-1, -1), (-2560, 0, 0, 1440))
+        self.gui.GetWindowRect.return_value = (-2560, 0, 0, 1440)
+        self.gui.GetClientRect.side_effect = [(0, 0, 2560, 1440)] + [(0, 0, 1920, 1080)] * 4 + [(0, 0, 2560, 1440)] * 2
+        restore = res.resize_game_window(5, 1, scopes.DEFAULT_TARGET)
+        self.gui.IsWindowVisible.return_value = False
+        self.gui.ShowWindow.reset_mock()
+        restore()
+        self.gui.ShowWindow.assert_called_once_with(5, res.c.SW_SHOWNOACTIVATE)
 

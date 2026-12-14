@@ -77,6 +77,63 @@ def handle_script_method(method: str, params: Dict[str, Any]) -> Any:
             deleted = scripts_manager.delete_macro(name)
         return {"deleted": deleted}
 
+    if method == "script.get":
+        name = params.get("name")
+        category = params.get("category")
+        if not name:
+            raise ValueError("name is required")
+        if category not in ("path", "macro", "music"):
+            raise ValueError("category must be one of: path, macro, music")
+        result = scripts_manager.get_script(str(name), str(category))
+        if result is None:
+            raise ValueError(f"脚本不存在: {name}")
+        return result
+
+    if method == "script.save":
+        category = params.get("category")
+        data = params.get("data")
+        original_name = params.get("original_name")
+        overwrite = _coerce_bool(params.get("overwrite", False))
+        if category not in ("path", "macro", "music"):
+            raise ValueError("category must be one of: path, macro, music")
+        if not isinstance(data, dict):
+            raise ValueError("data must be an object")
+        if category == "path":
+            result = scripts_manager.save_path(
+                data,
+                original_name=str(original_name) if original_name else None,
+                overwrite=overwrite,
+            )
+        else:
+            result = scripts_manager.save_macro(
+                data,
+                original_name=str(original_name) if original_name else None,
+                overwrite=overwrite,
+            )
+        emit_event(
+            "event.scripts.changed",
+            {
+                "path_count": result.get("path_count", 0),
+                "macro_count": result.get("macro_count", 0),
+                "music_count": result.get("music_count", 0),
+                "source": "editor",
+            },
+        )
+        return result
+
+    if method == "script.editor_meta":
+        from whimbox.common.game_keybinds import GAME_KEYBIND_ATTRIBUTES
+
+        keybinds_cfg = DEFAULT_CONFIG.get("Keybinds") or {}
+        game_keys = [
+            {
+                "value": key_id,
+                "label": str((keybinds_cfg.get(key_id) or {}).get("description") or key_id),
+            }
+            for key_id in GAME_KEYBIND_ATTRIBUTES
+        ]
+        return {"game_keys": game_keys}
+
     if method == "script.refresh":
         snapshot = scripts_manager.init_scripts_dict()
         emit_event("event.scripts.changed", {**snapshot, "source": "manual"})

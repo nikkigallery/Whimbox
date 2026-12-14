@@ -20,6 +20,51 @@ def _size(hwnd):
     return r - l, b - t
 
 
+def _rect_on_screen(rect):
+    if not rect or len(rect) != 4:
+        return False
+    l, t, r, b = rect
+    rw, rh = r - l, b - t
+    if rw <= 0 or rh <= 0:
+        return False
+    try:
+        mon = win32api.GetMonitorInfo(
+            win32api.MonitorFromRect(rect, c.MONITOR_DEFAULTTONEAREST)
+        )["Monitor"]
+    except Exception:
+        return False
+    ix = max(0, min(r, mon[2]) - max(l, mon[0]))
+    iy = max(0, min(b, mon[3]) - max(t, mon[1]))
+    return ix >= min(rw, 100) and iy >= min(rh, 100)
+
+
+def _safe_restore_rect(saved_rect, hwnd, *, borderless):
+    if saved_rect and len(saved_rect) == 4 and _rect_on_screen(saved_rect):
+        return saved_rect
+    try:
+        monitor = win32api.GetMonitorInfo(
+            win32api.MonitorFromWindow(hwnd, c.MONITOR_DEFAULTTONEAREST)
+        )
+    except Exception:
+        return None
+    rw = (saved_rect[2] - saved_rect[0]) if saved_rect and len(saved_rect) == 4 else 0
+    rh = (saved_rect[3] - saved_rect[1]) if saved_rect and len(saved_rect) == 4 else 0
+    bounds = monitor["Monitor"] if borderless else monitor["Work"]
+    bw, bh = bounds[2] - bounds[0], bounds[3] - bounds[1]
+    if not borderless and (bw < rw or bh < rh):
+        mon_bounds = monitor["Monitor"]
+        if mon_bounds[2] - mon_bounds[0] >= rw and mon_bounds[3] - mon_bounds[1] >= rh:
+            bounds = mon_bounds
+            bw, bh = bounds[2] - bounds[0], bounds[3] - bounds[1]
+    if bw <= 0 or bh <= 0:
+        return None
+    w = min(rw, bw) if rw > 0 else bw
+    h = min(rh, bh) if rh > 0 else bh
+    x = bounds[0] + (bw - w) // 2
+    y = bounds[1] + (bh - h) // 2
+    return (x, y, x + w, y + h)
+
+
 def _check_display_mode(hwnd, bounds, target):
     # Fullscreen loses its TOPMOST flag on blur. Never count an unfocused sample.
     previous, streak = None, 0
@@ -91,6 +136,7 @@ def resize_game_window(hwnd, pid, target):
         return
     style, ex = _check_display_mode(hwnd, monitor["Monitor"], target)
     placement = gui.GetWindowPlacement(hwnd)
+    saved_rect = gui.GetWindowRect(hwnd)
     frame = gui.GetWindowLong(hwnd, c.GWL_STYLE) & _FRAME
 
     def restore():
@@ -98,10 +144,54 @@ def resize_game_window(hwnd, pid, target):
             if not gui.IsWindow(hwnd) or win32process.GetWindowThreadProcessId(hwnd)[1] != pid:
                 return
             if frame:
-                style = gui.GetWindowLong(hwnd, c.GWL_STYLE)
-                gui.SetWindowLong(hwnd, c.GWL_STYLE, (style & ~_FRAME) | frame)
+                cur_style = gui.GetWindowLong(hwnd, c.GWL_STYLE)
+                gui.SetWindowLong(hwnd, c.GWL_STYLE, (cur_style & ~_FRAME) | frame | c.WS_VISIBLE)
                 gui.SetWindowPos(hwnd, 0, 0, 0, 0, 0, _FLAGS | c.SWP_NOMOVE | c.SWP_NOSIZE)
-            gui.SetWindowPlacement(hwnd, placement)
+
+            show_cmd = placement[1]
+            if show_cmd == c.SW_SHOWMAXIMIZED:
+                gui.SetWindowPlacement(hwnd, placement)
+                if not gui.IsWindowVisible(hwnd) or gui.IsIconic(hwnd):
+                    gui.ShowWindow(hwnd, c.SW_SHOWMAXIMIZED)
+                if not gui.IsZoomed(hwnd) or not _rect_on_screen(gui.GetWindowRect(hwnd)):
+                    safe = _safe_restore_rect(saved_rect, hwnd, borderless=not frame)
+                    if safe is not None:
+                        sl, st, sr, sb = safe
+                        gui.SetWindowPos(hwnd, 0, sl, st, sr - sl, sb - st, _FLAGS)
+            else:
+                safe = _safe_restore_rect(saved_rect, hwnd, borderless=not frame)
+                if safe is not None:
+                    if safe != saved_rect:
+                        logger.warning(f"原窗口位置 {saved_rect} 不在当前可见显示器内，已调整为 {safe}")
+                    sl, st, sr, sb = safe
+                    gui.SetWindowPos(hwnd, 0, sl, st, sr - sl, sb - st, _FLAGS)
+                    if safe == saved_rect:
+                        actual = _size(hwnd)
+                        if actual != original and min(actual) > 0:
+                            dw, dh = original[0] - actual[0], original[1] - actual[1]
+                            if abs(dw) <= 32 and abs(dh) <= 64 and (sr - sl + dw) > 0 and (sb - st + dh) > 0:
+                                gui.SetWindowPos(hwnd, 0, sl, st, sr - sl + dw, sb - st + dh, _FLAGS)
+                else:
+                    safe_placement = (placement[0], c.SW_SHOWNORMAL, placement[2], placement[3], placement[4])
+                    gui.SetWindowPlacement(hwnd, safe_placement)
+
+            if not gui.IsWindowVisible(hwnd) or gui.IsIconic(hwnd):
+                gui.ShowWindow(
+                    hwnd,
+                    c.SW_SHOWMAXIMIZED if show_cmd == c.SW_SHOWMAXIMIZED else c.SW_SHOWNOACTIVATE,
+                )
+            final_rect = gui.GetWindowRect(hwnd)
+            if not _rect_on_screen(final_rect):
+                safe = _safe_restore_rect(saved_rect, hwnd, borderless=not frame)
+                if safe is not None:
+                    logger.warning(f"恢复后窗口落到可见区域外 {final_rect}，已拉回 {safe}")
+                    sl, st, sr, sb = safe
+                    gui.SetWindowPos(hwnd, 0, sl, st, sr - sl, sb - st, _FLAGS)
+                    final_rect = gui.GetWindowRect(hwnd)
+            logger.info(
+                f"已恢复游戏窗口：showCmd={show_cmd} 原区域={saved_rect} 恢复后={final_rect} "
+                f"客户区={_size(hwnd)} visible={bool(gui.IsWindowVisible(hwnd))} iconic={bool(gui.IsIconic(hwnd))}"
+            )
         except Exception as exc:
             logger.warning(f"未能恢复游戏窗口：{exc}")
 
@@ -115,7 +205,10 @@ def resize_game_window(hwnd, pid, target):
                 gui.SetWindowLong(hwnd, c.GWL_STYLE, gui.GetWindowLong(hwnd, c.GWL_STYLE) & ~_FRAME)
             gui.SetWindowPos(hwnd, 0, (l + r - w) // 2, (t + b - h) // 2, w, h, _FLAGS)
             ms = _wait_target_frames(hwnd, target, capture)
-            logger.info(f"任务期间游戏客户区：{original[0]}×{original[1]} → {w}×{h}，截图校验通过，首帧={ms}ms style={style:#x} exStyle={ex:#x}")
+            logger.info(
+                f"任务期间游戏客户区：{original[0]}×{original[1]} → {w}×{h}，截图校验通过，"
+                f"首帧={ms}ms style={style:#x} exStyle={ex:#x} showCmd={placement[1]} rect={saved_rect}"
+            )
             return restore
         except BaseException:
             restore()

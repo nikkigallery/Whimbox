@@ -1,6 +1,7 @@
 from pydantic import BaseModel, Field, model_validator
 from typing import Optional, Literal
 import os
+import re
 import json
 import threading
 
@@ -559,6 +560,148 @@ class ScriptsManager:
             logger.error(f"Failed to delete macro '{macro_name}': {e}")
             return 0
     
+    def get_script(self, name: str, category: str) -> dict | None:
+        """获取单个脚本的完整数据，供本地编辑器加载。"""
+        if not name:
+            return None
+        if category == "path":
+            with self._scripts_lock:
+                record = self.path_dict.get(name)
+            if record is None:
+                return None
+            file_paths = self._find_script_files_by_name(name, is_macro=False)
+        elif category in ("macro", "music"):
+            with self._scripts_lock:
+                record = self.macro_dict.get(name)
+            if record is None:
+                return None
+            if category == "music" and record.info.type != "乐谱":
+                return None
+            if category == "macro" and record.info.type == "乐谱":
+                return None
+            file_paths = self._find_script_files_by_name(name, is_macro=True)
+        else:
+            raise ValueError("category must be one of: path, macro, music")
+
+        is_subscribed_file = bool(file_paths) and all(_is_md5_script_file(path) for path in file_paths)
+        return {
+            "data": record.model_dump(exclude_none=True),
+            "is_default": _is_default_script_name(name),
+            "is_subscribed_file": is_subscribed_file,
+            "file_paths": file_paths,
+        }
+
+    def _resolve_save_target(
+        self,
+        *,
+        name: str,
+        is_macro: bool,
+        original_name: Optional[str],
+        overwrite: bool,
+    ) -> tuple[str, list[str]]:
+        os.makedirs(SCRIPT_PATH, exist_ok=True)
+        existing_same = self._find_script_files_by_name(name, is_macro=is_macro)
+        existing_local_same = [path for path in existing_same if not _is_md5_script_file(path)]
+        existing_subscribed_same = [path for path in existing_same if _is_md5_script_file(path)]
+        is_same_name = bool(original_name) and original_name == name
+        kind_label = "宏/乐谱" if is_macro else "路线"
+
+        if existing_subscribed_same and not existing_local_same and not overwrite:
+            raise ValueError(f"「{name}」是订阅脚本，请使用新名称另存为本地副本")
+
+        if existing_same and _is_default_script_name(name) and not overwrite:
+            raise ValueError(f"「{name}」是内置脚本，请使用新名称另存为本地副本")
+
+        if existing_same and not is_same_name and not overwrite:
+            raise ValueError(f"已存在同名{kind_label}：{name}")
+
+        if existing_local_same:
+            target_path = existing_local_same[0]
+        elif existing_subscribed_same and overwrite:
+            target_path = existing_subscribed_same[0]
+        else:
+            base_name = _sanitize_script_filename(name)
+            target_path = os.path.join(SCRIPT_PATH, f"{base_name}.json")
+            suffix = 1
+            while os.path.exists(target_path):
+                target_path = os.path.join(SCRIPT_PATH, f"{base_name}_{suffix}.json")
+                suffix += 1
+
+        old_local_files: list[str] = []
+        if original_name and original_name != name:
+            for file_path in self._find_script_files_by_name(original_name, is_macro=is_macro):
+                if not _is_md5_script_file(file_path) and os.path.abspath(file_path) != os.path.abspath(target_path):
+                    old_local_files.append(file_path)
+        return target_path, old_local_files
+
+    def save_path(
+        self,
+        data: dict,
+        *,
+        original_name: Optional[str] = None,
+        overwrite: bool = False,
+    ) -> dict:
+        """校验并保存跑图路线脚本。"""
+        record = PathRecord.model_validate(data)
+        name = record.info.name.strip()
+        if not name:
+            raise ValueError("路线名称不能为空")
+        record.info.name = name
+        if not record.points:
+            raise ValueError("路线至少需要包含一个点位")
+
+        target_path, old_local_files = self._resolve_save_target(
+            name=name,
+            is_macro=False,
+            original_name=original_name.strip() if isinstance(original_name, str) and original_name.strip() else None,
+            overwrite=overwrite,
+        )
+        payload = record.model_dump(exclude_none=True)
+        with open(target_path, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=2, ensure_ascii=False)
+        for old_path in old_local_files:
+            try:
+                os.remove(old_path)
+            except OSError as exc:
+                logger.warning(f"Failed to remove renamed path file {old_path}: {exc}")
+        snapshot = self.init_scripts_dict()
+        return {"ok": True, "name": name, "file_path": target_path, "data": payload, **snapshot}
+
+    def save_macro(
+        self,
+        data: dict,
+        *,
+        original_name: Optional[str] = None,
+        overwrite: bool = False,
+    ) -> dict:
+        """校验并保存宏或乐谱脚本。"""
+        record = MacroRecord.model_validate(data)
+        name = record.info.name.strip()
+        if not name:
+            raise ValueError("脚本名称不能为空")
+        record.info.name = name
+        if record.info.type not in ("宏", "乐谱"):
+            raise ValueError("脚本类型必须为「宏」或「乐谱」")
+        if not record.steps:
+            raise ValueError("脚本至少需要包含一个步骤")
+
+        target_path, old_local_files = self._resolve_save_target(
+            name=name,
+            is_macro=True,
+            original_name=original_name.strip() if isinstance(original_name, str) and original_name.strip() else None,
+            overwrite=overwrite,
+        )
+        payload = record.model_dump(exclude_none=True)
+        with open(target_path, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=2, ensure_ascii=False)
+        for old_path in old_local_files:
+            try:
+                os.remove(old_path)
+            except OSError as exc:
+                logger.warning(f"Failed to remove renamed macro file {old_path}: {exc}")
+        snapshot = self.init_scripts_dict()
+        return {"ok": True, "name": name, "file_path": target_path, "data": payload, **snapshot}
+
     def open_macro_folder(self):
         """打开宏文件夹（实际上和路线文件夹是同一个）"""
         try:
@@ -571,5 +714,28 @@ class ScriptsManager:
             logger.error(f"Failed to open macro folder: {e}")
             return False, f"无法打开宏文件夹:{str(e)}"
         return True, f"已打开宏文件夹:{SCRIPT_PATH}"
+
+_MD5_FILENAME_RE = re.compile(r"^[a-f0-9]{32}\.json$", re.IGNORECASE)
+_INVALID_FILENAME_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+
+def _is_default_script_name(name: str) -> bool:
+    return (
+        name.startswith("朝夕心愿_")
+        or name.startswith("星海拾光_")
+        or name.startswith("家园日常")
+    )
+
+
+def _is_md5_script_file(file_path: str) -> bool:
+    return bool(_MD5_FILENAME_RE.match(os.path.basename(file_path)))
+
+
+def _sanitize_script_filename(name: str) -> str:
+    cleaned = _INVALID_FILENAME_RE.sub("_", name.strip()).rstrip(". ")
+    if not cleaned or cleaned in (".", ".."):
+        raise ValueError("脚本名称包含非法字符或为空")
+    return cleaned
+
 
 scripts_manager = ScriptsManager()
