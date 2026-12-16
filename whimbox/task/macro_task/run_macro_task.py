@@ -133,9 +133,19 @@ class RunMacroTask(TaskTemplate):
         """执行单个宏步骤"""
         try:
             if step.type == "gap":
-                # 间隔等待
+                # 间隔等待：短等待直接 sleep 保证乐谱节奏精度，长等待分段检测停止信号
                 if step.duration and step.duration > 0:
-                    time.sleep(step.duration)
+                    if step.duration <= 0.05:
+                        time.sleep(step.duration)
+                    else:
+                        deadline = time.monotonic() + step.duration
+                        while True:
+                            if self.need_stop() or (self.check_stop_func and self.check_stop_func()):
+                                return
+                            remaining = deadline - time.monotonic()
+                            if remaining <= 0:
+                                break
+                            time.sleep(min(0.05, remaining))
                     
             elif step.type == "keyboard":
                 # 键盘操作
@@ -246,8 +256,11 @@ class RunMacroTask(TaskTemplate):
     
     def handle_finally(self):
         """清理资源"""
-        for key in self.pressing_keys:
-            itt.key_up(key)
+        try:
+            # 手动停止后 itt.key_up 会被 before_operation 跳过，直接释放自动化持有的所有按键。
+            itt.release_held_inputs()
+        finally:
+            self.pressing_keys.clear()
         # 不调用父类的 handle_finally，因为不需要返回主界面
 
 if __name__ == "__main__":

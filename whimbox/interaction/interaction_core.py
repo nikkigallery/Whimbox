@@ -457,9 +457,15 @@ class InteractionBGD:
             self._held_keys.clear()
             self._held_mouse_buttons.clear()
         for key in keys:
-            self.itt_exec.key_up(key)
+            try:
+                self.itt_exec.key_up(key)
+            except Exception as exc:
+                logger.warning(f"Failed to release key {key}: {exc}")
         for button in buttons:
-            getattr(self.itt_exec, f"{button}_up")()
+            try:
+                getattr(self.itt_exec, f"{button}_up")()
+            except Exception as exc:
+                logger.warning(f"Failed to release mouse button {button}: {exc}")
 
     @before_operation()
     def key_press(self, key):

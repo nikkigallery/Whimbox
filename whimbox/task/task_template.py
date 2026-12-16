@@ -232,8 +232,13 @@ class TaskTemplate:
             self.update_task_result(status=STATE_TYPE_FAILED, message=str(exc))
             return self.task_result
         finally:
-            # 如果是顶层任务，清除前台任务运行标志
+            # 如果是顶层任务，清除前台任务运行标志并兜底释放按键
             if self.is_top_level_task:
+                try:
+                    from whimbox.interaction.interaction_core import itt
+                    itt.release_held_inputs()
+                except Exception as exc:
+                    logger.warning(f"任务结束释放按键失败: {exc}")
                 reset_task_pause()
                 if self.listener:
                     self.key_callbacks.clear()
@@ -323,6 +328,11 @@ class TaskTemplate:
         if not self.stop_flag.is_set():
             self.stop_flag.set()
         reset_task_pause()
+        try:
+            from whimbox.interaction.interaction_core import itt
+            itt.release_held_inputs()
+        except Exception as exc:
+            logger.warning(f"停止任务释放按键失败: {exc}")
         self.update_task_result(status=STATE_TYPE_STOP, message=message or "任务已停止", data=data)
 
         # 如果手动停止任务，就清空一下视角转速，因为有可能是因为视角乱转而导致用户手动停止了任务

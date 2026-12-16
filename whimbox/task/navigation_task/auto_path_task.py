@@ -766,16 +766,19 @@ class AutoPathTask(TaskTemplate):
                 # 停止请求可能恰好发生在截图期间，此时截图会返回 None。
                 if not self.stop_flag.is_set():
                     raise
-        if self.stop_flag.is_set():
-            # 停止后普通按键接口会跳过操作，直接释放自动化持有的按键。
-            itt.release_held_inputs()
-        if self.jump_controller is not None and self.move_controller is not None:
+        if self.jump_controller is not None:
             self.jump_controller.stop_threading()
+        if self.move_controller is not None:
             self.move_controller.stop_threading()
+        if self.jump_controller is not None:
             self.jump_controller.join()
-            self.move_controller.join()
             self.jump_controller = None
+        if self.move_controller is not None:
+            self.move_controller.join()
             self.move_controller = None
+
+        # 在所有移动/跳跃控制线程退出后再释放自动化持有的按键，避免竞态重新按下。
+        itt.release_held_inputs()
 
 
     @register_step("结束自动跑图")
@@ -800,8 +803,8 @@ class AutoPathTask(TaskTemplate):
 
 
     def handle_finally(self):
-        super().handle_finally()
         self.clear_all()
+        super().handle_finally()
 
 
 if __name__ == "__main__":

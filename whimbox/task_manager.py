@@ -78,6 +78,17 @@ class TaskManager:
             if task:
                 task.asyncio_task = asyncio_task
 
+    @staticmethod
+    def _release_held_inputs_safely() -> None:
+        try:
+            import sys
+            mod = sys.modules.get("whimbox.interaction.interaction_core")
+            itt = getattr(mod, "itt", None) if mod is not None else None
+            if itt is not None:
+                itt.release_held_inputs()
+        except Exception:
+            pass
+
     def stop(self, task_id: str) -> bool:
         with self._lock:
             task = self._tasks.get(task_id)
@@ -85,7 +96,8 @@ class TaskManager:
                 return False
             task.stop_event.set()
             reset_task_pause()
-            return True
+        self._release_held_inputs_safely()
+        return True
 
     def stop_all(self) -> list[Dict[str, Any]]:
         stopped: list[Dict[str, Any]] = []
@@ -96,6 +108,7 @@ class TaskManager:
                     stopped.append(task.to_dict())
         if stopped:
             reset_task_pause()
+            self._release_held_inputs_safely()
         return stopped
 
     def has_active(self, session_id: str | None = None) -> bool:
@@ -143,6 +156,7 @@ class TaskManager:
                 stopped.append(task.to_dict())
         if stopped:
             reset_task_pause()
+            self._release_held_inputs_safely()
         return stopped
 
 
