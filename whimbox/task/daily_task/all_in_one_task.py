@@ -25,9 +25,10 @@ from whimbox.ui.ui import ui_control
 from whimbox.common.energy_allocation import DEFAULT_ITEMS, normalize_energy_items, realm_preferences
 from whimbox.task.daily_task.double_activity import iter_energy_steps, credited_runs
 from whimbox.ability.ability import ability_manager
-from whimbox.ability.cvar import ABILITY_NAME_SHAPESHIFTING, ABILITY_NAME_SNOW
+from whimbox.ability.cvar import ABILITY_NAME_SHAPESHIFTING, ABILITY_NAME_SNOW, ABILITY_NAME_SYLVAN_GLOW
 from whimbox.action.magnet import MagnetTask
 from whimbox.action.snow import SnowTask
+from whimbox.action.sylvan_glow import SylvanGlowTask
 
 
 DEFAULT_STEP_CONFIG = [
@@ -55,6 +56,7 @@ ENERGY_REALM_LABELS = {
 PERSISTENT_ABILITY_OPTIONS = {
     "扇套（化万相）": ABILITY_NAME_SHAPESHIFTING,
     "姜饼人套（幸福雪未融）": ABILITY_NAME_SNOW,
+    "引蝶套（栖林沐光）": ABILITY_NAME_SYLVAN_GLOW,
 }
 
 
@@ -507,7 +509,11 @@ class AllInOneTask(TaskTemplate):
             self.log_to_gui(message, is_error=True)
             return
 
-        ability_tasks = {ABILITY_NAME_SHAPESHIFTING: MagnetTask, ABILITY_NAME_SNOW: SnowTask}
+        ability_tasks = {
+            ABILITY_NAME_SHAPESHIFTING: MagnetTask,
+            ABILITY_NAME_SNOW: SnowTask,
+            ABILITY_NAME_SYLVAN_GLOW: SylvanGlowTask,
+        }
         for ability in self.persistent_abilities:
             if self.need_stop():
                 return

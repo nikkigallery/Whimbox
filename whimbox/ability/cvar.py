@@ -35,6 +35,9 @@ ability_hsv_icons = [
     IconAbilityMachineInfuse,
     IconAbilitySnow,
     IconAbilityStone,
+    IconAbilitySylvanGlow,
+    IconAbilityWaterWalk,
+    IconAbilityWaterWalkQuit,
 ]
 jump_ability_hsv_icons = [IconAbilityFloat, IconAbilityWing]
 
@@ -52,6 +55,8 @@ ABILITY_NAME_RHYTHMS = '万物交响'
 ABILITY_NAME_MACHINE = '械控'
 ABILITY_NAME_SNOW = '幸福雪未融'
 ABILITY_NAME_STONE = "鉴石"
+ABILITY_NAME_SYLVAN_GLOW = "栖林沐光"
+ABILITY_NAME_WATER_WALK = "水上漫步"
 
 ABILITY_NAME_FLOAT = '漂浮'
 ABILITY_NAME_WING = '悬羽'
@@ -75,4 +80,7 @@ icon_name_to_ability_name = {
     'IconAbilityMachineInfuse': ABILITY_NAME_MACHINE,
     'IconAbilitySnow': ABILITY_NAME_SNOW,
     'IconAbilityStone': ABILITY_NAME_STONE,
+    'IconAbilitySylvanGlow': ABILITY_NAME_SYLVAN_GLOW,
+    'IconAbilityWaterWalk': ABILITY_NAME_WATER_WALK,
+    'IconAbilityWaterWalkQuit': ABILITY_NAME_WATER_WALK,
 }

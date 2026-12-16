@@ -1,4 +1,4 @@
-"""Select a DirectML device using MaaFramework's Windows adapter policy."""
+"""Select a DirectML device"""
 import ctypes as C
 from ctypes import wintypes as W
 from dataclasses import dataclass

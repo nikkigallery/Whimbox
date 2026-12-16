@@ -32,6 +32,7 @@ class AbilityManager:
         self.battle_ability = None
         self.is_shapeshifting = False
         self.is_snow = False
+        self.is_sylvan_glow = False
         self._initialized = True
 
 
@@ -43,6 +44,7 @@ class AbilityManager:
         self.battle_ability = None
         self.is_shapeshifting = False
         self.is_snow = False
+        self.is_sylvan_glow = False
 
     def get_current_ability(self):
         lower_white = [0, 0, 230]

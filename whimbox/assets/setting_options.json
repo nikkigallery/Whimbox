@@ -80,7 +80,8 @@
     ],
     "persistent_abilities": [
         "扇套（化万相）",
-        "姜饼人套（幸福雪未融）"
+        "姜饼人套（幸福雪未融）",
+        "引蝶套（栖林沐光）"
     ],
     "model_provider": [
         "openai",
