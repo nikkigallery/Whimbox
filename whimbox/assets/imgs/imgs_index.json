@@ -191,6 +191,12 @@
   "AreaRegisterLoginButton": {
     "rel_path": "imgs\\Windows\\UI\\login\\AreaRegisterLoginButton.png"
   },
+  "AreaShopItem": {
+    "rel_path": "imgs\\Windows\\UI\\shop\\AreaShopItem.jpg"
+  },
+  "AreaShopMeauList": {
+    "rel_path": "imgs\\Windows\\UI\\shop\\AreaShopMeauList.jpg"
+  },
   "AreaSubAbilityButton": {
     "rel_path": "imgs\\Windows\\General\\AreaSubAbilityButton.png"
   },
@@ -476,11 +482,32 @@
   "IconAbilitySmall": {
     "rel_path": "imgs\\Windows\\UI\\wardrobe\\IconAbilitySmall.png"
   },
+  "IconAbilitySnow": {
+    "rel_path": "imgs\\Windows\\UI\\wardrobe\\IconAbilitySnow.png"
+  },
+  "IconAbilitySnowQuit": {
+    "rel_path": "imgs\\Windows\\UI\\wardrobe\\IconAbilitySnowQuit.png"
+  },
+  "IconAbilitySnowSub": {
+    "rel_path": "imgs\\Windows\\UI\\wardrobe\\IconAbilitySnowSub.png"
+  },
   "IconAbilityStarCollect": {
     "rel_path": "imgs\\Windows\\UI\\wardrobe\\IconAbilityStarCollect.png"
   },
   "IconAbilityStick": {
     "rel_path": "imgs\\Windows\\UI\\wardrobe\\IconAbilityStick.png"
+  },
+  "IconAbilityStone": {
+    "rel_path": "imgs\\Windows\\UI\\wardrobe\\IconAbilityStone.png"
+  },
+  "IconAbilitySylvanGlow": {
+    "rel_path": "imgs\\Windows\\UI\\wardrobe\\IconAbilitySylvanGlow.png"
+  },
+  "IconAbilityWaterWalk": {
+    "rel_path": "imgs\\Windows\\UI\\wardrobe\\IconAbilityWaterWalk.png"
+  },
+  "IconAbilityWaterWalkQuit": {
+    "rel_path": "imgs\\Windows\\UI\\wardrobe\\IconAbilityWaterWalkQuit.png"
   },
   "IconAbilityWing": {
     "rel_path": "imgs\\Windows\\UI\\wardrobe\\IconAbilityWing.png"
@@ -649,9 +676,6 @@
   },
   "IconSetdownFeature": {
     "rel_path": "imgs\\Windows\\General\\IconSetdownFeature.png"
-  },
-  "IconShopFeature": {
-    "rel_path": "imgs\\Windows\\UI\\IconShopFeature.png"
   },
   "IconSkip": {
     "rel_path": "imgs\\Windows\\General\\IconSkip.png"
