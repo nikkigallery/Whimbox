@@ -266,6 +266,9 @@ class AutoPathTask(TaskTemplate):
             ACTION_BIG: ABILITY_NAME_BIG,
             ACTION_SHAPESHIFTING: ABILITY_NAME_SHAPESHIFTING,
             ACTION_SNOW: ABILITY_NAME_SNOW,
+            ACTION_SYLVAN_GLOW: ABILITY_NAME_SYLVAN_GLOW,
+            ACTION_WATER_WALK_START: ABILITY_NAME_WATER_WALK,
+            ACTION_WATER_WALK_END: ABILITY_NAME_WATER_WALK,
             ACTION_MACHINE: ABILITY_NAME_MACHINE,
         }
         need_ability_set = set()
@@ -530,6 +533,13 @@ class AutoPathTask(TaskTemplate):
                     else:
                         self.log_to_gui("测试跑图路线中，不开启姜饼人")
                         time.sleep(2)
+                elif self.target_point.action == ACTION_SYLVAN_GLOW:
+                    if not self.path_info.test_mode:
+                        from whimbox.action.sylvan_glow import SylvanGlowTask
+                        task_result = SylvanGlowTask(session_id=self.session_id).task_run()
+                    else:
+                        self.log_to_gui("测试跑图路线中，不开启引蝶能力")
+                        time.sleep(2)
                 elif self.target_point.action == ACTION_CATCH_INSECT:
                     if not self.path_info.test_mode:
                         excepted_count = int(self.target_point.action_params or 1)
@@ -600,6 +610,12 @@ class AutoPathTask(TaskTemplate):
                     from whimbox.action.big import BigTask
                     big_task = BigTask(session_id=self.session_id)
                     task_result = big_task.task_run()
+                elif self.target_point.action == ACTION_WATER_WALK_START:
+                    from whimbox.action.water_walk import WaterWalkStartTask
+                    task_result = WaterWalkStartTask(session_id=self.session_id).task_run()
+                elif self.target_point.action == ACTION_WATER_WALK_END:
+                    from whimbox.action.water_walk import WaterWalkEndTask
+                    task_result = WaterWalkEndTask(session_id=self.session_id).task_run()
                 elif self.target_point.action == ACTION_WAIT:
                     wait_time = self.target_point.action_params
                     if wait_time is None:
