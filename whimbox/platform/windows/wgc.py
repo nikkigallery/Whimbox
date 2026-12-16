@@ -11,6 +11,7 @@ from ctypes import wintypes
 
 import numpy as np
 import win32gui
+from loguru import logger
 
 
 _mta_lock = threading.Lock()
@@ -111,8 +112,9 @@ class WindowSession:
             for option in ("is_cursor_capture_enabled", "is_border_required"):
                 try:
                     setattr(self.session, option, False)
-                except (AttributeError, OSError, RuntimeError):
-                    pass  # Optional on older Windows builds.
+                except (AttributeError, OSError, RuntimeError) as exc:
+                    if option == "is_border_required":
+                        logger.debug(f"WGC 无法关闭窗口边框（常见于 Win10 或系统隐私设置限制）: {exc}")
             self.session.start_capture()
         except BaseException:
             self.close()

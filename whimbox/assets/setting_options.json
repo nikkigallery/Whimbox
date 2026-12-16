@@ -88,5 +88,9 @@
         "google_genai",
         "deepseek（如果不行，请使用openai兼容API）",
         "ollama"
+    ],
+    "capture_backend": [
+        "WGC（推荐）",
+        "PrintWindow（兼容无黄框）"
     ]
 }

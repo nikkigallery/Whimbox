@@ -82,6 +82,37 @@ class WgcTests(unittest.TestCase):
             self.assertEqual(read(), "legacy")
             self.assertIsNone(manager._worker)
 
+    @patch("whimbox.platform.windows.capture.win32gui.IsIconic", return_value=False)
+    @patch("whimbox.platform.windows.capture.win32gui.IsWindow", return_value=True)
+    def test_config_runtime_switch_between_wgc_and_printwindow(self, valid, minimized):
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("WHIMBOX_CAPTURE_BACKEND", None)
+            manager = WindowsCaptureManager()
+        self.addCleanup(manager.close)
+        worker = Mock()
+        worker.read.return_value = "wgc"
+        manager._worker = worker
+
+        backend_value = {"val": "WGC（推荐）"}
+        with patch("whimbox.platform.windows.capture.global_config.get",
+                   side_effect=lambda *_args, **_kwargs: backend_value["val"]), \
+             patch.object(manager, "_print_window", return_value="legacy") as legacy:
+            self.assertEqual(manager.capture_window(1, 10), "wgc")
+            self.assertIs(manager._worker, worker)
+
+            backend_value["val"] = "PrintWindow（兼容无黄框）"
+            self.assertEqual(manager.capture_window(1, 10), "legacy")
+            worker.close.assert_called_once()
+            self.assertIsNone(manager._worker)
+            legacy.assert_called_once()
+
+            new_worker = Mock()
+            new_worker.read.return_value = "wgc2"
+            backend_value["val"] = "WGC（推荐）"
+            with patch("whimbox.platform.windows.wgc.CaptureWorker", return_value=new_worker):
+                self.assertEqual(manager.capture_window(1, 10), "wgc2")
+            self.assertIs(manager._worker, new_worker)
+
     def test_frame_arrived_keeps_only_latest_frame_without_stalling_pool(self):
         import threading
         from types import SimpleNamespace

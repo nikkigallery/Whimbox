@@ -25,6 +25,10 @@
         "launcher_path": {
             "value": "",
             "description": "叠纸启动器路径(launcher.exe的完整路径)"
+        },
+        "capture_backend": {
+            "value": "WGC（推荐）",
+            "description": "奇想盒截图方式（出现黄色边框时可切换为PrintWindow）"
         }
     },
     "BackgroundTask": {

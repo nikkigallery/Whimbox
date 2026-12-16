@@ -12,6 +12,7 @@ import numpy as np
 import win32gui
 from loguru import logger
 
+from whimbox.config.config import global_config
 from whimbox.core.interfaces import CaptureManager
 
 
@@ -22,7 +23,13 @@ class WindowsCaptureManager(CaptureManager):
         self._key = None
         self._retry_at = 0.0
         self._backend = None
-        self._force_legacy = os.getenv("WHIMBOX_CAPTURE_BACKEND", "").lower() == "printwindow"
+        self._env_backend = os.getenv("WHIMBOX_CAPTURE_BACKEND", "").strip().lower()
+
+    def _prefer_printwindow(self) -> bool:
+        if self._env_backend:
+            return self._env_backend == "printwindow"
+        configured = global_config.get("Whimbox", "capture_backend", "")
+        return "printwindow" in str(configured).lower()
 
     def capture_window(self, native_handle: Any, pid: Optional[int]) -> Optional[np.ndarray]:
         hwnd = native_handle or 0
@@ -40,14 +47,23 @@ class WindowsCaptureManager(CaptureManager):
     def _capture_locked(self, key, *, resizing=False):
         if key != self._key:
             self._key, self._backend, self._retry_at = key, None, 0.0
-        if not self._force_legacy and time.monotonic() >= self._retry_at:
+        if self._prefer_printwindow():
+            if self._worker is not None:
+                self._worker.close()
+                self._worker = None
+            self._retry_at = 0.0
+            if self._backend != "printwindow":
+                logger.info("奇想盒截图方式: PrintWindow")
+            self._backend = "printwindow"
+            return self._print_window(key[0])
+        if time.monotonic() >= self._retry_at:
             try:
                 if self._worker is None:
                     from .wgc import CaptureWorker
                     self._worker = CaptureWorker()
                 frame = self._worker.read(key)
                 if self._backend != "wgc":
-                    logger.info("游戏截图方式: WGC")
+                    logger.info("奇想盒截图方式: WGC")
                 self._backend = "wgc"
                 return frame
             except Exception as exc:
