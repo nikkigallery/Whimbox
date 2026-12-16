@@ -20,6 +20,12 @@ def _database():
         db.execute("CREATE TABLE IF NOT EXISTS sparkle_details(uid TEXT PRIMARY KEY, suits TEXT NOT NULL)")
         db.execute("""CREATE TABLE IF NOT EXISTS failed_steps(day TEXT, account TEXT, label TEXT,
                    PRIMARY KEY(day,account,label))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS failed_reasons(day TEXT, account TEXT, label TEXT,
+                   reason TEXT NOT NULL DEFAULT '',
+                   PRIMARY KEY(day,account,label))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS step_order(seq INTEGER PRIMARY KEY AUTOINCREMENT,
+                   day TEXT, account TEXT, label TEXT,
+                   UNIQUE(day,account,label))""")
         if db.execute("PRAGMA user_version").fetchone()[0] == 0:
             _repair_ocr_uid_suffixes(db)
             db.execute("PRAGMA user_version = 1")
@@ -34,6 +40,13 @@ def _repair_ocr_uid_suffixes(db):
         db.execute(f"""INSERT OR IGNORE INTO {table}(day,account,label)
                        SELECT day,substr(account,1,9),label FROM {table} WHERE {where}""")
         db.execute(f"DELETE FROM {table} WHERE {where}")
+    where = extra_digits.format("account")
+    db.execute(f"""INSERT OR IGNORE INTO failed_reasons(day,account,label,reason)
+                   SELECT day,substr(account,1,9),label,reason FROM failed_reasons WHERE {where}""")
+    db.execute(f"DELETE FROM failed_reasons WHERE {where}")
+    db.execute(f"""INSERT OR IGNORE INTO step_order(day,account,label)
+                   SELECT day,substr(account,1,9),label FROM step_order WHERE {where} ORDER BY seq""")
+    db.execute(f"DELETE FROM step_order WHERE {where}")
     db.execute("UPDATE login_uids SET uid=substr(uid,1,9) WHERE " + extra_digits.format("uid"))
 
 
@@ -55,23 +68,51 @@ def resolve_game_account(login, uid=None):
             db.execute(f"""INSERT OR IGNORE INTO {table}(day,account,label)
                            SELECT day,?,label FROM {table} WHERE account=?""", (uid, pending))
             db.execute(f"DELETE FROM {table} WHERE account=?", (pending,))
+        db.execute("""INSERT OR IGNORE INTO failed_reasons(day,account,label,reason)
+                      SELECT day,?,label,reason FROM failed_reasons WHERE account=?""", (uid, pending))
+        db.execute("DELETE FROM failed_reasons WHERE account=?", (pending,))
+        db.execute("""INSERT OR IGNORE INTO step_order(day,account,label)
+                      SELECT day,?,label FROM step_order WHERE account=? ORDER BY seq""", (uid, pending))
+        db.execute("DELETE FROM step_order WHERE account=?", (pending,))
     return uid
 
 
 def completed(account, label):
+    today = date.today().isoformat()
     with _database() as db:
+        db.execute("INSERT OR IGNORE INTO step_order(day,account,label) VALUES (?,?,?)",
+                   (today, account, label))
+        db.execute("DELETE FROM failed_reasons WHERE day=? AND account=? AND label=?",
+                   (today, account, label))
         return db.execute("INSERT OR IGNORE INTO completed VALUES (?,?,?)",
-                   (date.today().isoformat(), account, label)).rowcount == 1
+                   (today, account, label)).rowcount == 1
 
 
-def record_step(account, label, status):
+def record_step(account, label, status, reason=""):
     if status == "success":
         return completed(account, label)
     if status != "failed":
         return False  # Disabled, skipped and interrupted steps are not completed attempts.
+    today = date.today().isoformat()
+    clean_reason = str(reason or "").strip()[:300]
     with _database() as db:
-        return db.execute("INSERT OR IGNORE INTO failed_steps VALUES (?,?,?)",
-                          (date.today().isoformat(), account, label)).rowcount == 1
+        db.execute("INSERT OR IGNORE INTO step_order(day,account,label) VALUES (?,?,?)",
+                   (today, account, label))
+        inserted = db.execute("INSERT OR IGNORE INTO failed_steps VALUES (?,?,?)",
+                              (today, account, label)).rowcount == 1
+        reason_updated = False
+        if clean_reason:
+            prev = db.execute(
+                "SELECT reason FROM failed_reasons WHERE day=? AND account=? AND label=?",
+                (today, account, label),
+            ).fetchone()
+            if not prev or prev[0] != clean_reason:
+                db.execute(
+                    "INSERT OR REPLACE INTO failed_reasons VALUES (?,?,?,?)",
+                    (today, account, label, clean_reason),
+                )
+                reason_updated = True
+        return inserted or reason_updated
 
 
 # Recognized dispatch materials in the CN journal (schedule module 5766).
@@ -129,12 +170,33 @@ def overview():
             if label not in _LEGACY_ABILITY_STEPS:
                 history.setdefault(account, []).append(label)
         failed = {}
-        for account, label in db.execute("""SELECT account,label FROM failed_steps f WHERE day=?
-                AND NOT EXISTS (SELECT 1 FROM completed c WHERE c.day=f.day AND c.account=f.account AND c.label=f.label)
+        failed_reasons = {}
+        for account, label, reason in db.execute("""SELECT f.account, f.label, COALESCE(r.reason, '')
+                FROM failed_steps f
+                LEFT JOIN failed_reasons r
+                  ON r.day=f.day AND r.account=f.account AND r.label=f.label
+                WHERE f.day=?
+                  AND NOT EXISTS (SELECT 1 FROM completed c WHERE c.day=f.day AND c.account=f.account AND c.label=f.label)
                 ORDER BY f.rowid""", (today,)):
             if label not in _LEGACY_ABILITY_STEPS:
                 failed.setdefault(account, []).append(label)
-    return {"day": today, "roles": roles, "completed": history, "failed": failed}
+                if reason:
+                    failed_reasons.setdefault(account, {})[label] = reason
+        step_order = {}
+        for account, label in db.execute(
+            "SELECT account, label FROM step_order WHERE day=? ORDER BY seq",
+            (today,),
+        ):
+            if label not in _LEGACY_ABILITY_STEPS:
+                step_order.setdefault(account, []).append(label)
+    return {
+        "day": today,
+        "roles": roles,
+        "completed": history,
+        "failed": failed,
+        "failed_reasons": failed_reasons,
+        "step_order": step_order,
+    }
 
 
 def journal_snapshot(payload, role):

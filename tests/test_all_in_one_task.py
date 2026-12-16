@@ -327,6 +327,48 @@ class AllInOneTaskBlessSparkleTest(unittest.TestCase):
         self.assertEqual(task.energy_failed_items, [])
         self.assertEqual(task.default_step_states["step_zhaoxi"], STEP_RESULT_SKIPPED)
 
+    def test_energy_allocation_records_each_item_in_order_with_failure_reasons(self):
+        task = self._make_task()
+        task._track_dashboard = True
+        task._dashboard_account = "123456789"
+        task.need_stop = Mock(return_value=False)
+        task.energy_items = [
+            {"id": "1", "enabled": True, "type": "weekly", "target": ["心之突破"], "count": 1},
+            {"id": "2", "enabled": True, "type": "bless", "target": "幽灵列车", "count": 1},
+            {"id": "3", "enabled": True, "type": "material", "target": "噗灵", "count": "remaining"},
+        ]
+
+        with (
+            patch("whimbox.dashboard.record_step", return_value=True) as record,
+            patch.object(dragon, "emit_event"),
+            patch.object(dragon, "realm_preferences", return_value={"double_priority": False}),
+            patch.object(
+                dragon,
+                "iter_energy_steps",
+                return_value=[(item, False) for item in task.energy_items],
+            ),
+            patch.object(dragon.daily_task, "WeeklyRealmTask") as weekly_cls,
+            patch.object(dragon.daily_task, "BlessTask") as bless_cls,
+            patch.object(dragon.daily_task, "JihuaTask") as jihua_cls,
+        ):
+            weekly_cls.return_value.task_run.return_value = TaskResult(
+                status=STATE_TYPE_FAILED, message="本周次数已用完"
+            )
+            bless_cls.return_value.task_run.return_value = TaskResult(status=STATE_TYPE_SUCCESS)
+            jihua_cls.return_value.task_run.return_value = TaskResult(
+                status=STATE_TYPE_FAILED, message="能量不足"
+            )
+            task.step_energy_allocation()
+
+        self.assertEqual(
+            [call.args for call in record.call_args_list],
+            [
+                ("123456789", "体力分配 · 周本（心之突破）", "failed", "本周次数已用完"),
+                ("123456789", "体力分配 · 祝福闪光幻境（幽灵列车 · 1次）", "success"),
+                ("123456789", "体力分配 · 素材激化幻境（噗灵 · 消耗剩余）", "failed", "能量不足"),
+            ],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

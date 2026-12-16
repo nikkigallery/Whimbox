@@ -270,3 +270,30 @@ class DashboardTests(unittest.TestCase):
                 db.execute("INSERT INTO completed VALUES ('2001-01-01','123456789','旧任务')")
             self.assertEqual(dashboard.overview()["completed"],
                              {"123456789": ["美鸭梨挖掘"], "local:未识别账号": ["家园日常"]})
+
+    def test_failed_reasons_and_step_order_preserved_and_cleared_on_success(self):
+        with local_db():
+            uid = "123456789"
+            dashboard.record_step(uid, "体力分配 · 周本（心之突破）", "failed", "本周次数已用完")
+            dashboard.record_step(uid, "体力分配 · 祝福闪光幻境（幽灵列车 · 1次）", "success")
+            dashboard.record_step(uid, "体力分配 · 素材激化幻境（噗灵 · 消耗剩余）", "failed", "能量不足")
+            state = dashboard.overview()
+            self.assertEqual(
+                state["step_order"][uid],
+                [
+                    "体力分配 · 周本（心之突破）",
+                    "体力分配 · 祝福闪光幻境（幽灵列车 · 1次）",
+                    "体力分配 · 素材激化幻境（噗灵 · 消耗剩余）",
+                ],
+            )
+            self.assertEqual(
+                state["failed_reasons"][uid],
+                {
+                    "体力分配 · 周本（心之突破）": "本周次数已用完",
+                    "体力分配 · 素材激化幻境（噗灵 · 消耗剩余）": "能量不足",
+                },
+            )
+            # Re-running and succeeding clears the failure reason
+            dashboard.record_step(uid, "体力分配 · 周本（心之突破）", "success")
+            state_after = dashboard.overview()
+            self.assertNotIn("体力分配 · 周本（心之突破）", state_after["failed_reasons"].get(uid, {}))

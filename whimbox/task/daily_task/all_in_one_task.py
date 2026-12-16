@@ -223,12 +223,18 @@ class AllInOneTask(TaskTemplate):
         self.account_results.append({"account_name": self.current_account, **self._current_result_data()})
         self._reset_account_result_state()
 
-    def _record_dashboard_step(self, label, status):
+    def _record_dashboard_step(self, label, status, reason=""):
         if not getattr(self, "_track_dashboard", False):
             return
         try:
             from whimbox.dashboard import record_step
-            if record_step(self._dashboard_account, label, status):
+            clean_reason = str(reason or "").strip() if status == STEP_RESULT_FAILED else ""
+            changed = (
+                record_step(self._dashboard_account, label, status, clean_reason)
+                if clean_reason
+                else record_step(self._dashboard_account, label, status)
+            )
+            if changed:
                 emit_event("event.dashboard.changed", {})
         except Exception as exc:
             logger.warning(f"保存看板任务记录失败：{type(exc).__name__}")
@@ -245,15 +251,24 @@ class AllInOneTask(TaskTemplate):
         if status != STATE_TYPE_STOP:
             labels = {k: title for k, _, title in DEFAULT_STEP_CONFIG}
             title = labels.get(key, "朝夕心愿")
+            raw_message = str(getattr(task_result, "message", "") or "").strip()
             if self.default_step_states[key] == STEP_RESULT_FAILED:
-                self.step_errors[title] = str(getattr(task_result, "message", "") or "未完成")
+                self.step_errors[title] = raw_message or "未完成"
             else:
                 self.step_errors.pop(title, None)
-            self._record_dashboard_step(title, self.default_step_states[key])
+            self._record_dashboard_step(
+                title,
+                self.default_step_states[key],
+                reason=raw_message if self.default_step_states[key] == STEP_RESULT_FAILED else "",
+            )
 
     def _append_custom_step_result(self, result_list, step, status, message=""):
         if status in (STEP_RESULT_SUCCESS, STEP_RESULT_FAILED):
-            self._record_dashboard_step(self._get_custom_step_title(step), status)
+            self._record_dashboard_step(
+                self._get_custom_step_title(step),
+                status,
+                reason=message if status == STEP_RESULT_FAILED else "",
+            )
         result_list.append(
             {
                 "id": step.get("id", ""),
@@ -515,6 +530,17 @@ class AllInOneTask(TaskTemplate):
             self.log_to_gui("今日有巨陨星❗")
             self.has_meteor_today = True
 
+    @staticmethod
+    def _format_energy_dashboard_label(item):
+        kind, target, count = item["type"], item["target"], item["count"]
+        bonus_prefix = "双倍 · " if "bonus_energy" in item else ""
+        if kind == "weekly":
+            target_text = "、".join(target) if isinstance(target, (list, tuple)) else str(target)
+            return f"体力分配 · {bonus_prefix}周本（{target_text}）"
+        count_label = f"{count}次" if count != "remaining" else "消耗剩余"
+        realm_label = ENERGY_REALM_LABELS.get(kind, kind)
+        return f"体力分配 · {bonus_prefix}{realm_label}（{target} · {count_label}）"
+
     @register_step("按顺序分配体力")
     def step_energy_allocation(self):
         enabled = [item for item in self.energy_items if item["enabled"]]
@@ -572,20 +598,23 @@ class AllInOneTask(TaskTemplate):
                 break
             if kind != "weekly" and "bonus_energy" in item and result.status == STATE_TYPE_SUCCESS and not self.need_stop():
                 credits[kind, target] = credited_runs(item, self.log_to_gui)
-            if kind in ENERGY_REALM_LABELS and result.status != STATE_TYPE_SUCCESS:
-                label = ENERGY_REALM_LABELS[kind]
-                if kind != "weekly":
-                    label += f"（{target}）"
-                if label not in self.energy_failed_items:
-                    self.energy_failed_items.append(label)
-                self.step_errors[f"体力分配 · {label}"] = str(getattr(result, "message", "") or "未完成")
+            if kind in ENERGY_REALM_LABELS:
+                dashboard_label = self._format_energy_dashboard_label(item)
+                if result.status == STATE_TYPE_SUCCESS:
+                    self._record_dashboard_step(dashboard_label, STEP_RESULT_SUCCESS)
+                else:
+                    label = ENERGY_REALM_LABELS[kind]
+                    if kind != "weekly":
+                        label += f"（{target}）"
+                    if label not in self.energy_failed_items:
+                        self.energy_failed_items.append(label)
+                    err_msg = str(getattr(result, "message", "") or "").strip()
+                    self.step_errors[f"体力分配 · {label}"] = err_msg or "未完成"
+                    self._record_dashboard_step(dashboard_label, STEP_RESULT_FAILED, reason=err_msg)
         self.default_step_states["step_energy_allocation"] = (
             STEP_RESULT_FAILED if self.energy_failed_items
             else STEP_RESULT_SKIPPED if stopped or not energy_ran else STEP_RESULT_SUCCESS
         )
-        energy_state = self.default_step_states["step_energy_allocation"]
-        if energy_state != STEP_RESULT_SKIPPED:
-            self._record_dashboard_step("体力分配", energy_state)
         if claim_zhaoxi_reward and not stopped and not self.need_stop():
             self.log_to_gui("体力分配：领取朝夕心愿奖励")
             result = daily_task.ZhaoxiTask(

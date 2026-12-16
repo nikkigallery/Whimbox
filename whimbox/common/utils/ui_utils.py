@@ -256,7 +256,7 @@ def _scroll_area(position, distance, scroll_pos, stop_flag):
         if stop_flag.is_set() or before is None or not before.size:
             return None, False, scroll_pos
         itt.middle_scroll(distance)
-        itt.wait_until_stable()
+        time.sleep(0.5)
         if stop_flag.is_set():
             return None, False, scroll_pos
         after = itt.capture(anchor_posi=position)
