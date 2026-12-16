@@ -198,6 +198,8 @@ class ScriptsManager:
         self._scripts_version = 0
         self.path_dict = {}
         self.macro_dict = {}
+        self._path_source_files = {}
+        self._macro_source_files = {}
         self.init_scripts_dict()
 
         self._initialized = True
@@ -205,6 +207,8 @@ class ScriptsManager:
     def init_scripts_dict(self) -> dict:
         path_dict: dict[str, PathRecord] = {}
         macro_dict: dict[str, MacroRecord] = {}
+        path_source_files: dict[str, str] = {}
+        macro_source_files: dict[str, str] = {}
         # 使用 os.walk 递归遍历所有子文件夹
         for root, _, files in os.walk(SCRIPT_PATH):
             for file in files:
@@ -220,20 +224,24 @@ class ScriptsManager:
                                 if macro_name in macro_dict:
                                     if macro_dict[macro_name].info.update_time < macro_record.info.update_time:
                                         macro_dict[macro_name] = macro_record
+                                        macro_source_files[macro_name] = file_path
                                     else:
                                         continue
                                 else:
                                     macro_dict[macro_name] = macro_record
+                                    macro_source_files[macro_name] = file_path
                             else:
                                 path_record = PathRecord.model_validate_json(json_text)
                                 path_name = path_record.info.name
                                 if path_name in path_dict:
                                     if path_dict[path_name].info.update_time < path_record.info.update_time:
                                         path_dict[path_name] = path_record
+                                        path_source_files[path_name] = file_path
                                     else:
                                         continue
                                 else:
                                     path_dict[path_name] = path_record
+                                    path_source_files[path_name] = file_path
                         except Exception as e:
                             logger.error(f"读取脚本文件{file_path}失败: {e}")
                             continue
@@ -241,6 +249,8 @@ class ScriptsManager:
         with self._scripts_lock:
             self.path_dict = path_dict
             self.macro_dict = macro_dict
+            self._path_source_files = path_source_files
+            self._macro_source_files = macro_source_files
             self._scripts_version += 1
             version = self._scripts_version
 
@@ -560,6 +570,17 @@ class ScriptsManager:
             logger.error(f"Failed to delete macro '{macro_name}': {e}")
             return 0
     
+    def get_script_source(self, name: str, *, is_macro: bool) -> str:
+        """返回脚本来源：default（内置）、cloud（云端订阅下载）、local（本地自建）。"""
+        if _is_default_script_name(name):
+            return "default"
+        with self._scripts_lock:
+            source_map = self._macro_source_files if is_macro else self._path_source_files
+            file_path = source_map.get(name, "")
+        if file_path and _is_md5_script_file(file_path):
+            return "cloud"
+        return "local"
+
     def get_script(self, name: str, category: str) -> dict | None:
         """获取单个脚本的完整数据，供本地编辑器加载。"""
         if not name:

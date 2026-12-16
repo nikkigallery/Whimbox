@@ -48,6 +48,7 @@ def handle_script_method(method: str, params: Dict[str, Any]) -> Any:
             {
                 "info": _serialize_script_info(record),
                 "loops": [loop.model_dump() for loop in record.loops],
+                "source": scripts_manager.get_script_source(record.info.name, is_macro=False),
             }
             for record in paths
         ]
@@ -62,7 +63,13 @@ def handle_script_method(method: str, params: Dict[str, Any]) -> Any:
             return_one=False,
             show_default=show_default,
         )
-        return [{"info": _serialize_script_info(record)} for record in macros]
+        return [
+            {
+                "info": _serialize_script_info(record),
+                "source": scripts_manager.get_script_source(record.info.name, is_macro=True),
+            }
+            for record in macros
+        ]
 
     if method == "script.delete":
         name = params.get("name")

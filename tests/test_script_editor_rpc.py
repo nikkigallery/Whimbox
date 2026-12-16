@@ -206,6 +206,8 @@ class ScriptEditorRpcTests(unittest.TestCase):
 
         loaded = handle_script_method("script.get", {"category": "path", "name": "订阅路线"})
         self.assertTrue(loaded["is_subscribed_file"])
+        listed = handle_script_method("script.query_path", {})
+        self.assertEqual(listed[0]["source"], "cloud")
 
         # Saving with the same name without overwrite should be rejected
         with self.assertRaises(ValueError):
