@@ -30,17 +30,17 @@ class XinghaiRunTask(TaskTemplate):
     @register_step("查看星光结晶位置")
     def step2(self):
         # 加快进入地图的速度，避免结晶消失
-        # itt.key_press(keybind.KEYBIND_MAP)
-        # time.sleep(0.2)
-        # while not self.need_stop():
-        #     if itt.get_img_existence(IconUIBigmap):
-        #         break
-        #     itt.key_press(keybind.KEYBIND_MAP)
-        #     time.sleep(0.2)
-        # else:
-        #     return STEP_NAME_FINISH
-        # logger.info("进入地图成功")
-        ui_control.goto_page(page_bigmap)
+        itt.key_press(keybind.KEYBIND_MAP)
+        time.sleep(0.2)
+        while not self.need_stop():
+            if itt.get_img_existence(IconUIBigmap):
+                break
+            itt.key_press(keybind.KEYBIND_MAP)
+            time.sleep(0.2)
+        else:
+            return STEP_NAME_FINISH
+        logger.info("进入地图成功")
+        # ui_control.goto_page(page_bigmap)
 
         monitor = AutoPathClickSkipMonitor()
         monitor.add_stop_func(self.need_stop)
