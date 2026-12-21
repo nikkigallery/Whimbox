@@ -67,6 +67,13 @@ ButtonBigMapZoom = Button(print_log=LOG_WHEN_TRUE, anchor=ANCHOR_BOTTOM_LEFT)
 AreaBigMapTeleportButton = Area(anchor=ANCHOR_BOTTOM_RIGHT)
 AreaBigMapRegionName = Area(anchor=ANCHOR_TOP_RIGHT)
 AreaBigMapRegionSelect = Area(anchor=ANCHOR_TOP_RIGHT, expand=True)
+IconBigMapRegionMenuClose = ImgIcon(
+    print_log=LOG_NONE,
+    threshold=0.78,
+    gray_limit=(185, 255),
+    anchor=ANCHOR_TOP_RIGHT,
+    paddings=(15, 15, 20, 20),
+)
 IconBigMapHomeFeature = ImgIcon(threshold=0.90, hsv_limit=([10, 0, 190], [30, 80, 255]))
 AreaBigMapTeleporterSelect = Area(anchor=ANCHOR_RIGHT_CENTER)
 AreaBigMapMeteorText = Area(anchor=ANCHOR_TOP_LEFT)

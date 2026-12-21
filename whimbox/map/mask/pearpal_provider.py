@@ -12,6 +12,7 @@ from whimbox.common.logger import logger
 from .pearpal_auth import (
     PearPalAwardedState,
     PearPalCredentials,
+    PearPalSessionExpiredError,
     PearPalUserClient,
 )
 from .models import MapMaskLabel, MapMaskPoint
@@ -38,12 +39,18 @@ class _PearPalWorld:
 
 
 _PRIMARY_WORLD_ID = "1"
+_CICIA_STAGE_WORLD_ID = "12000043"
 _WORLDS = (
     _PearPalWorld(world_id=_PRIMARY_WORLD_ID, map_name="miraland"),
+    _PearPalWorld(world_id=_CICIA_STAGE_WORLD_ID, map_name="miraland"),
     _PearPalWorld(world_id="4020034", map_name="wanxiang"),
+    _PearPalWorld(world_id="10000001", map_name="firework"),
+    _PearPalWorld(world_id="10000002", map_name="serenity"),
+    _PearPalWorld(world_id="10000010", map_name="danqing"),
 )
-_WORLD_BY_MAP_NAME = {world.map_name: world for world in _WORLDS}
+_SUPPORTED_MAP_NAMES = frozenset(world.map_name for world in _WORLDS)
 _BOX_CATALOG_GROUP_ID = "14"
+_FALLBACK_BOX_CATALOG_IDS = frozenset({"13", "14", "15", "16", "17", "147", "151", "152", "259"})
 # Public catalogs used for Whimstar variants in the currently known worlds.
 # World 1 currently resolves to catalog 11; keeping the complete known set here
 # makes the classification explicit when more world transforms are added.
@@ -56,6 +63,7 @@ _READ_CATALOG_IDS = frozenset({"20"})
 _USER_REFRESH_PERIOD_SECONDS = 15.0
 _USER_REFRESH_MIN_INTERVAL_SECONDS = 5.0
 _USER_REFRESH_BACKOFF_SECONDS = (5.0, 15.0, 30.0, 60.0)
+_USER_KEEPALIVE_WAIT_SECONDS = 35.0
 _DETAIL_CACHE_SECONDS = 600.0
 
 
@@ -142,6 +150,8 @@ class OfficialPearPalProvider:
         self._refreshing = False
         self._refresh_error = ""
         self._refresh_failure_count = 0
+        self._auth_failure_count = 0
+        self._needs_keepalive = False
         self._refresh_reason = ""
         self._last_refresh_at = ""
         self._last_refresh_reason = ""
@@ -169,7 +179,7 @@ class OfficialPearPalProvider:
         map_name: str | None = None,
     ) -> list[MapMaskPoint]:
         self._ensure_load_started()
-        if map_name and map_name not in _WORLD_BY_MAP_NAME:
+        if map_name and map_name not in _SUPPORTED_MAP_NAMES:
             return []
         with self._lock:
             points = self._points
@@ -242,23 +252,30 @@ class OfficialPearPalProvider:
             "world_id": _PRIMARY_WORLD_ID,
             "map_name": "miraland",
             "world_ids": [world.world_id for world in _WORLDS],
-            "map_names": [world.map_name for world in _WORLDS],
+            "map_names": list(dict.fromkeys(world.map_name for world in _WORLDS)),
             **user_status,
         }
 
-    def authenticate(self, credentials: PearPalCredentials) -> dict[str, Any]:
+    def authenticate(
+        self,
+        credentials: PearPalCredentials,
+        *,
+        silent: bool = False,
+    ) -> dict[str, Any]:
         if not self.enabled:
             raise RuntimeError("OfficialPearPalProvider is disabled")
         with self._lock:
             self._auth_generation += 1
             auth_generation = self._auth_generation
-            self._reset_user_state_locked()
-            self._auth_state = "loading-user-state"
-            self._auth_error = ""
+            if not silent:
+                self._reset_user_state_locked()
+                self._auth_state = "loading-user-state"
+                self._auth_error = ""
             if self._auth_background:
                 thread = threading.Thread(
                     target=self._authenticate_and_refresh,
                     args=(credentials, auth_generation),
+                    kwargs={"silent": silent},
                     name="map-mask-pearpal-auth",
                     daemon=True,
                 )
@@ -266,7 +283,7 @@ class OfficialPearPalProvider:
             else:
                 thread = None
         if thread is None:
-            self._authenticate_and_refresh(credentials, auth_generation)
+            self._authenticate_and_refresh(credentials, auth_generation, silent=silent)
         else:
             thread.start()
         return self.get_user_status()
@@ -397,17 +414,40 @@ class OfficialPearPalProvider:
                     and self._credentials == credentials
                 ):
                     self._refreshing = False
-                    self._refresh_error = str(exc)
                     self._refresh_reason = ""
                     self._refresh_failure_count += 1
-                    backoff_index = min(
-                        self._refresh_failure_count - 1,
-                        len(_USER_REFRESH_BACKOFF_SECONDS) - 1,
-                    )
-                    self._next_refresh_monotonic = (
-                        time.monotonic()
-                        + _USER_REFRESH_BACKOFF_SECONDS[backoff_index]
-                    )
+                    if isinstance(exc, PearPalSessionExpiredError):
+                        self._auth_failure_count += 1
+                        if self._auth_failure_count == 1:
+                            self._needs_keepalive = True
+                            self._refresh_error = "美鸭梨登录已过期，正在尝试自动续签…"
+                            self._next_refresh_monotonic = (
+                                time.monotonic() + _USER_KEEPALIVE_WAIT_SECONDS
+                            )
+                        else:
+                            self._needs_keepalive = False
+                            self._auth_state = "error"
+                            self._auth_error = "美鸭梨登录已过期，请在奇想盒中重新登录"
+                            self._refresh_error = "美鸭梨登录已过期，请在奇想盒中重新登录"
+                            backoff_index = min(
+                                self._refresh_failure_count - 1,
+                                len(_USER_REFRESH_BACKOFF_SECONDS) - 1,
+                            )
+                            self._next_refresh_monotonic = (
+                                time.monotonic()
+                                + _USER_REFRESH_BACKOFF_SECONDS[backoff_index]
+                            )
+                    else:
+                        self._needs_keepalive = False
+                        self._refresh_error = str(exc)
+                        backoff_index = min(
+                            self._refresh_failure_count - 1,
+                            len(_USER_REFRESH_BACKOFF_SECONDS) - 1,
+                        )
+                        self._next_refresh_monotonic = (
+                            time.monotonic()
+                            + _USER_REFRESH_BACKOFF_SECONDS[backoff_index]
+                        )
                     should_log = True
             if should_log:
                 logger.warning(
@@ -426,6 +466,10 @@ class OfficialPearPalProvider:
                     self._refreshing = False
                     self._refresh_error = ""
                     self._refresh_failure_count = 0
+                    self._auth_failure_count = 0
+                    self._needs_keepalive = False
+                    self._auth_state = "authenticated"
+                    self._auth_error = ""
                     self._refresh_reason = ""
                     self._last_refresh_at = time.strftime(
                         "%Y-%m-%dT%H:%M:%SZ",
@@ -478,6 +522,8 @@ class OfficialPearPalProvider:
                 "refreshing": self._refreshing,
                 "refresh_error": self._refresh_error,
                 "refresh_failure_count": self._refresh_failure_count,
+                "auth_failure_count": self._auth_failure_count,
+                "needs_keepalive": self._needs_keepalive,
                 "refresh_reason": self._refresh_reason,
                 "last_refresh_at": self._last_refresh_at,
                 "last_refresh_reason": self._last_refresh_reason,
@@ -492,10 +538,24 @@ class OfficialPearPalProvider:
                 "matched_awarded_read_count": matched_read,
             }
 
+    def get_overlay_error_hint(self) -> str:
+        with self._lock:
+            if self._load_state == "error" and self._load_error:
+                return "美鸭梨地图点位加载失败，请检查网络后稍后重试"
+            if self._needs_keepalive:
+                return "美鸭梨登录已过期，正在自动续签…"
+            if self._auth_state == "error" and self._auth_error:
+                return "美鸭梨登录已过期，请在奇想盒中重新登录"
+            if self._refresh_failure_count > 0 and self._refresh_error:
+                return "美鸭梨收集进度同步失败，稍后自动重试"
+            return ""
+
     def _authenticate_and_refresh(
         self,
         credentials: PearPalCredentials,
         auth_generation: int,
+        *,
+        silent: bool = False,
     ) -> None:
         try:
             awarded_state = self._user_client.fetch_awarded_state(credentials)
@@ -504,7 +564,13 @@ class OfficialPearPalProvider:
                 is_current_login = self._auth_generation == auth_generation
                 if is_current_login:
                     self._auth_state = "error"
-                    self._auth_error = str(exc)
+                    if silent:
+                        self._needs_keepalive = False
+                        self._auth_failure_count = max(self._auth_failure_count, 2)
+                        self._auth_error = "美鸭梨登录已过期，请在奇想盒中重新登录"
+                        self._refresh_error = "美鸭梨登录已过期，请在奇想盒中重新登录"
+                    else:
+                        self._auth_error = str(exc)
             if is_current_login:
                 logger.warning(
                     "failed to load PearPal user collection state: "
@@ -526,12 +592,14 @@ class OfficialPearPalProvider:
             self._refreshing = False
             self._refresh_error = ""
             self._refresh_failure_count = 0
+            self._auth_failure_count = 0
+            self._needs_keepalive = False
             self._refresh_reason = ""
             self._last_refresh_at = time.strftime(
                 "%Y-%m-%dT%H:%M:%SZ",
                 time.gmtime(),
             )
-            self._last_refresh_reason = "login"
+            self._last_refresh_reason = "keepalive" if silent else "login"
             self._last_refresh_monotonic = now
             self._next_refresh_monotonic = (
                 now + _USER_REFRESH_MIN_INTERVAL_SECONDS
@@ -554,6 +622,8 @@ class OfficialPearPalProvider:
         self._refreshing = False
         self._refresh_error = ""
         self._refresh_failure_count = 0
+        self._auth_failure_count = 0
+        self._needs_keepalive = False
         self._refresh_reason = ""
         self._last_refresh_at = ""
         self._last_refresh_reason = ""
@@ -687,8 +757,25 @@ class OfficialPearPalProvider:
         stage_spawners, _ = client.fetch_stage_spawners()
         points: list[MapMaskPoint] = []
         for world in _WORLDS:
-            catalog_response, _ = client.fetch_catalog(world.world_id)
-            base_spawners, _ = client.fetch_spawners(world.world_id)
+            is_primary = world.world_id == _PRIMARY_WORLD_ID
+            try:
+                catalog_response, _ = client.fetch_catalog(world.world_id)
+            except Exception as exc:  # noqa: BLE001
+                if is_primary:
+                    raise
+                logger.warning(
+                    f"failed to fetch PearPal catalog for world={world.world_id}: {exc}"
+                )
+                catalog_response = {"data": {"list": []}}
+            try:
+                base_spawners, _ = client.fetch_spawners(world.world_id)
+            except Exception as exc:  # noqa: BLE001
+                if is_primary:
+                    raise
+                logger.warning(
+                    f"failed to fetch PearPal spawners for world={world.world_id}: {exc}"
+                )
+                continue
             spawners, _ = expand_stage_spawners(base_spawners, stage_spawners)
             points.extend(
                 self._parse_world_points(
@@ -716,7 +803,7 @@ class OfficialPearPalProvider:
             catalog_id
             for catalog_id, catalog in catalog_by_id.items()
             if str(catalog.get("_group_id") or "") == _BOX_CATALOG_GROUP_ID
-        }
+        } | _FALLBACK_BOX_CATALOG_IDS
 
         points: list[MapMaskPoint] = []
         seen_source_ids: set[str] = set()
@@ -747,6 +834,8 @@ class OfficialPearPalProvider:
             catalog_name = str(catalog.get("_localized_name") or "")
             description = localized_text(raw.get("description"), self._language)
             point_name = description or catalog_name or f"{label.name} {source_id}"
+            if world_id == _CICIA_STAGE_WORLD_ID and not point_name.startswith("西西亚副本"):
+                point_name = f"西西亚副本 · {point_name}"
             stage_id = spawner_stage_id(raw)
             seen_source_ids.add(source_id)
             point_id = (

@@ -15,6 +15,9 @@ from whimbox.common.logger import logger
 from whimbox.map.detection.cvars import (
     BIGMAP_POSITION_SCALE_DICT,
     BIGMAP_SEARCH_SCALE,
+    MAP_NAME_DANQING,
+    MAP_NAME_FIREWORK,
+    MAP_NAME_SERENITY,
     MAP_NAME_WANXIANG,
 )
 from whimbox.map.detection.map_assets import MAP_ASSETS_DICT
@@ -24,6 +27,7 @@ from .bigmap_match_diagnostics import (
     analyze_bigmap_match,
 )
 from .models import MapMaskViewport
+from .sift_bigmap_matcher import SiftBigMapMatcher
 from .viewport_provider import ViewportResult
 
 if TYPE_CHECKING:
@@ -39,10 +43,16 @@ _WANXIANG_ZOOM_SCALE_ANCHORS = {
     "second": 0.91,
     "third": 0.621,
 }
+_THREE_LEVEL_ZOOM_MAPS = frozenset({
+    MAP_NAME_WANXIANG,
+    MAP_NAME_FIREWORK,
+    MAP_NAME_SERENITY,
+    MAP_NAME_DANQING,
+})
 _ZOOM_HINT_DEBOUNCE_SECONDS = 0.3
 _MATCHING_HINT_DEBOUNCE_SECONDS = 0.3
 _ZOOM_HINT_UNSUPPORTED = "当前地图缩放过小，请使用左下角缩放按钮放大地图"
-_ZOOM_HINT_LOW_CONFIDENCE = "暂时无法定位地图，建议使用左下角缩放按钮切换到固定缩放档位"
+_ZOOM_HINT_LOW_CONFIDENCE = "暂时无法定位地图，请尝试拖动或缩放地图"
 
 
 @dataclass(frozen=True, slots=True)
@@ -173,6 +183,8 @@ class HybridAutoCenterViewportProvider:
         self._matching_failure_key: tuple[str, str] | None = None
         self._tracking_zoom_key: tuple[str, str] | None = None
         self._last_zoom_feature_key: tuple[str, int, str] | None = None
+        self._sift_matchers: dict[str, SiftBigMapMatcher] = {}
+        self._last_matched_map_name: str | None = None
         self._zoom_detection = _ZoomDetection(
             status="unknown",
             level="",
@@ -180,7 +192,203 @@ class HybridAutoCenterViewportProvider:
             confidence=0.0,
         )
 
+    def _get_sift_matcher(self, map_name: str) -> SiftBigMapMatcher:
+        matcher = self._sift_matchers.get(map_name)
+        if matcher is None:
+            matcher = SiftBigMapMatcher(map_name)
+            self._sift_matchers[map_name] = matcher
+        return matcher
+
     def get_viewport(
+        self,
+        map_name: str | None = None,
+        captured_image: np.ndarray | None = None,
+    ) -> ViewportResult:
+        resolved_map_name = map_name or "miraland"
+        now = time.monotonic()
+        try:
+            image = captured_image if captured_image is not None else self._capture_game()
+            matcher = self._get_sift_matcher(resolved_map_name)
+            if (
+                self._last_matched_map_name is not None
+                and self._last_matched_map_name != resolved_map_name
+            ):
+                self._reset_center_tracking()
+                matcher.reset_state()
+                self._reset_matching_failure_hint()
+
+            hint_1x = (
+                self._last_good_center
+                if self._last_matched_map_name == resolved_map_name
+                else None
+            )
+            center_1x, matched_scale_1x, diag = matcher.locate(
+                image,
+                hint_1x=hint_1x,
+            )
+            motion_diff, motion_unstable = self._detect_motion(image)
+        except Exception as exc:  # noqa: BLE001
+            reason = f"sift bigmap matching failed: {type(exc).__name__}: {exc}"
+            logger.warning(reason)
+            self._reset_center_tracking()
+            self._matching_status = "matching_failed"
+            self._matching_rejection_reason = reason
+            return ViewportResult(
+                viewport=None,
+                mode="hybrid-auto-center",
+                source="matching-rejected",
+                fallback_used=True,
+                fallback_reason=reason,
+                detection_error=reason,
+                matching_status="matching_failed",
+                matching_rejection_reason=reason,
+                stale=True,
+                zoom_status="error",
+                overlay_hint=_ZOOM_HINT_LOW_CONFIDENCE,
+            )
+
+        if center_1x is None or matched_scale_1x is None:
+            search_source = str(diag.get("search") or "sift_match_failed")
+            self._zoom_detection = _ZoomDetection(
+                status="supported",
+                level="continuous",
+                reference_scale=None,
+                confidence=0.0,
+            )
+            self._matching_status = "matching_failed"
+            self._matching_rejection_reason = search_source
+            overlay_hint = self._debounced_matching_failure_hint(resolved_map_name)
+            return ViewportResult(
+                viewport=None,
+                mode="hybrid-auto-center",
+                source="matching-rejected",
+                fallback_used=True,
+                fallback_reason=f"matching_failed: {search_source}",
+                detection_error=f"matching_failed: {search_source}",
+                tracking_mode="tracking" if self._last_good_center else "reacquire",
+                motion_diff=motion_diff,
+                motion_unstable=motion_unstable,
+                selected_match_source=search_source,
+                matching_status="matching_failed",
+                matching_rejection_reason=search_source,
+                stale=True,
+                **self._zoom_result_fields(hint_override=overlay_hint),
+            )
+
+        confidence = float(diag.get("confidence", 0.0))
+        search_source = str(diag.get("search") or "sift")
+        self._zoom_detection = _ZoomDetection(
+            status="supported",
+            level="continuous",
+            reference_scale=matched_scale_1x,
+            confidence=confidence,
+        )
+        self._matching_status = "matching_accepted"
+        self._matching_rejection_reason = ""
+
+        base = self.manual_provider.get_viewport(map_name=map_name)
+        if base.viewport is None:
+            try:
+                base = _automatic_base_viewport(
+                    image,
+                    map_name=resolved_map_name,
+                    map_scale=matched_scale_1x,
+                )
+            except Exception as exc:  # noqa: BLE001
+                reason = f"automatic viewport base unavailable: {type(exc).__name__}: {exc}"
+                logger.warning(reason)
+                return ViewportResult(
+                    viewport=None,
+                    mode="hybrid-auto-center",
+                    source="capture-derived-base-unavailable",
+                    fallback_used=True,
+                    fallback_reason=reason,
+                    detection_error=reason,
+                    smoothing_mode=self._smoothing_mode,
+                    stale=True,
+                )
+
+        confirmed_jump = motion_unstable or (
+            search_source not in {"terrain_local", "terrain_recovery"}
+        )
+        smoothing = self._accept_center(
+            center_1x,
+            now=now,
+            confirmed_jump=confirmed_jump,
+        )
+        accepted_center = smoothing["accepted_center"]
+        assert isinstance(accepted_center, tuple)
+        accepted_center_x, accepted_center_y = accepted_center
+
+        base = _base_with_map_scale(
+            base,
+            matched_scale_1x,
+            map_scale_source="sift-continuous",
+        )
+        corrected_center_x, corrected_center_y = _apply_center_correction(
+            accepted_center,
+            base,
+        )
+        viewport = _viewport_from_center(
+            base.viewport,
+            center_x=corrected_center_x,
+            center_y=corrected_center_y,
+        )
+        tracking_mode = (
+            "tracking"
+            if search_source in {"terrain_local", "terrain_recovery"}
+            else "reacquire"
+        )
+        result = ViewportResult(
+            viewport=viewport,
+            mode="hybrid-auto-center",
+            source="hybrid-auto-center",
+            detection_confidence=confidence,
+            center_x=corrected_center_x,
+            center_y=corrected_center_y,
+            raw_center_x=center_1x[0],
+            raw_center_y=center_1x[1],
+            accepted_center_x=accepted_center_x,
+            accepted_center_y=accepted_center_y,
+            corrected_center_x=corrected_center_x,
+            corrected_center_y=corrected_center_y,
+            center_jump_distance=0.0,
+            center_accept_reason="sift-continuous-match",
+            pending_confirm_count=0,
+            last_good_center_age_ms=0.0,
+            smoothing_mode=self._smoothing_mode,
+            smoothing_applied=bool(smoothing["smoothing_applied"]),
+            smoothing_distance=float(smoothing["smoothing_distance"]),
+            snap_reason=str(smoothing["snap_reason"]),
+            tracking_mode=tracking_mode,
+            motion_diff=motion_diff,
+            motion_unstable=motion_unstable,
+            candidate_distance_to_last_good=None,
+            local_match_confidence=(
+                confidence if tracking_mode == "tracking" else None
+            ),
+            global_match_confidence=(
+                confidence if tracking_mode == "reacquire" else None
+            ),
+            selected_match_source=search_source,
+            reacquire_pending_count=0,
+            **self._cross_check_result_fields(),
+            **self._matching_result_fields(),
+            last_update_time=_now(),
+            calibration_path=base.calibration_path,
+            calibration_error=base.calibration_error,
+            screen_width=base.screen_width,
+            screen_height=base.screen_height,
+            **_span_result_fields(base),
+            **_correction_result_fields(base),
+            **self._zoom_result_fields(),
+        )
+        self._last_matched_map_name = resolved_map_name
+        self._last_good_result = result
+        self._reset_matching_failure_hint()
+        return result
+
+    def _legacy_get_viewport(
         self,
         map_name: str | None = None,
         captured_image: np.ndarray | None = None,
@@ -490,7 +698,7 @@ class HybridAutoCenterViewportProvider:
             IconBigMapThirdScaleJoyStick,
         )
 
-        if map_name == MAP_NAME_WANXIANG:
+        if map_name in _THREE_LEVEL_ZOOM_MAPS:
             icon_groups = (
                 (
                     ("first", IconBigMapFirstScale2),
@@ -1623,6 +1831,8 @@ def _automatic_base_viewport(
 def _base_with_map_scale(
     base: ViewportResult,
     map_scale: float,
+    *,
+    map_scale_source: str = "bigmap-zoom-ui-anchor",
 ) -> ViewportResult:
     viewport = base.viewport
     if viewport is None:
@@ -1644,7 +1854,7 @@ def _base_with_map_scale(
         base,
         viewport=scaled_viewport,
         map_scale=map_scale,
-        map_scale_source="bigmap-zoom-ui-anchor",
+        map_scale_source=map_scale_source,
         viewport_span_source="fixed-map-scale",
         assumes_max_bigmap_zoom=False,
     )
@@ -1767,13 +1977,18 @@ def _zoom_scale_for_level(
     map_name: str,
     level: str,
 ) -> float:
-    if map_name == MAP_NAME_WANXIANG:
-        try:
-            return _WANXIANG_ZOOM_SCALE_ANCHORS[level]
-        except KeyError as exc:
+    if map_name in _THREE_LEVEL_ZOOM_MAPS:
+        if level not in _WANXIANG_ZOOM_SCALE_ANCHORS:
             raise RuntimeError(
                 f"unsupported bigmap zoom level for {map_name!r}: {level!r}"
-            ) from exc
+            )
+        if map_name == MAP_NAME_WANXIANG:
+            return _WANXIANG_ZOOM_SCALE_ANCHORS[level]
+        base_scale = BIGMAP_POSITION_SCALE_DICT.get(map_name)
+        if base_scale is None or not math.isfinite(base_scale) or base_scale <= 0:
+            raise RuntimeError(f"bigmap scale unavailable for {map_name!r}")
+        normalization = base_scale / _WANXIANG_ZOOM_SCALE_ANCHORS["third"]
+        return _WANXIANG_ZOOM_SCALE_ANCHORS[level] * normalization
 
     base_scale = BIGMAP_POSITION_SCALE_DICT.get(map_name)
     if base_scale is None or not math.isfinite(base_scale) or base_scale <= 0:

@@ -147,18 +147,11 @@ class MapMaskService:
                         self._wheel_bigmap_open = bool(bigmap_state.is_bigmap_open)
                         self._wheel_bigmap_detection_monotonic = time.monotonic()
 
-                        if (
-                            requested_map_name is not None
-                            or not bigmap_state.is_bigmap_open
-                        ):
-                            map_name, active_map_changed = self.region_detector.update(
-                                captured_image,
-                                is_bigmap_open=bigmap_state.is_bigmap_open,
-                                requested_map_name=requested_map_name,
-                            )
-                        else:
-                            map_name = self.region_detector.map_name
-                            active_map_changed = False
+                        map_name, active_map_changed = self.region_detector.update(
+                            captured_image,
+                            is_bigmap_open=bigmap_state.is_bigmap_open,
+                            requested_map_name=requested_map_name,
+                        )
                         if active_map_changed:
                             self.minimap_tracker.reset()
                             self._minimap_calibration_active = True
@@ -166,6 +159,9 @@ class MapMaskService:
                                 time.monotonic()
                                 + _MINIMAP_CALIBRATION_TIMEOUT_SECONDS
                             )
+                            with self._detection_lock:
+                                if self._detection_thread is current_thread:
+                                    self._detection_snapshot = None
 
                         self._update_minimap_calibration_attempt(bigmap_state)
                         viewport_result = self._detect_viewport_result(
@@ -243,18 +239,8 @@ class MapMaskService:
             logger.info(f"[map-mask-worker] stopped reason={stop_reason}")
 
     def _should_block_mouse_wheel(self) -> bool:
-        if (
-            not self.enabled
-            or has_foreground_task()
-            or not self._wheel_bigmap_open
-        ):
-            return False
-        if (
-            time.monotonic() - self._wheel_bigmap_detection_monotonic
-            > _WHEEL_BIGMAP_STATE_MAX_AGE_SECONDS
-        ):
-            return False
-        return HANDLE_OBJ.is_foreground()
+        # Continuous mouse-wheel zoom is supported by SiftBigMapMatcher.
+        return False
 
     def _note_mouse_wheel_blocked(self) -> None:
         self._last_blocked_wheel_monotonic = time.monotonic()
@@ -525,10 +511,12 @@ class MapMaskService:
         region: str,
         momo_token: Any,
         momo_nid: Any,
+        *,
+        silent: bool = False,
     ) -> dict[str, Any]:
         self.official_provider.set_region(region)
         credentials = parse_login_storage(momo_token, momo_nid)
-        return self.official_provider.authenticate(credentials)
+        return self.official_provider.authenticate(credentials, silent=silent)
 
     def refresh_pearpal_user_state(self) -> dict[str, Any]:
         return self.official_provider.refresh_user_state()
@@ -718,7 +706,15 @@ class MapMaskService:
             zoom_status=viewport_result.zoom_status,
             zoom_level=viewport_result.zoom_level,
             zoom_confidence=viewport_result.zoom_confidence,
-            overlay_hint=self._wheel_overlay_hint() or viewport_result.overlay_hint,
+            overlay_hint=(
+                (
+                    self.official_provider.get_overlay_error_hint()
+                    if self.provider is self.official_provider
+                    else ""
+                )
+                or self._wheel_overlay_hint()
+                or viewport_result.overlay_hint
+            ),
             detection_mode=bigmap_state.detection_mode,
             detection_source=bigmap_state.detection_source,
             detection_confidence=bigmap_state.detection_confidence,

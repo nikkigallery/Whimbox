@@ -18,6 +18,51 @@ class PearPalAuthError(RuntimeError):
     pass
 
 
+class PearPalSessionExpiredError(PearPalAuthError):
+    pass
+
+
+def _is_session_expired_payload(payload: dict[str, Any]) -> bool:
+    code = payload.get("code")
+    if code in (401, 1801, "401", "1801"):
+        return True
+    text = str(
+        payload.get("info")
+        or payload.get("msg")
+        or payload.get("message")
+        or ""
+    ).lower()
+    if not text:
+        return False
+    has_auth = any(
+        word in text
+        for word in ("token", "登录", "登陆", "身份", "鉴权", "认证", "auth", "openid")
+    )
+    has_invalid = any(
+        word in text
+        for word in (
+            "过期",
+            "无效",
+            "失效",
+            "失败",
+            "错误",
+            "invalid",
+            "expired",
+            "unauthorized",
+            "fail",
+        )
+    )
+    return (
+        (has_auth and has_invalid)
+        or "未登录" in text
+        or "请先登录" in text
+        or "请重新登录" in text
+        or "not logged" in text
+        or "need login" in text
+        or "login required" in text
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class PearPalCredentials:
     token: str
@@ -147,6 +192,10 @@ def decode_user_info(payload: Any) -> PearPalAwardedState:
         raise PearPalAuthError("user info response root must be an object")
     if payload.get("code") != 0:
         message = str(payload.get("info") or "unknown API error")
+        if _is_session_expired_payload(payload):
+            raise PearPalSessionExpiredError(
+                f"PearPal user info rejected the session: {message}"
+            )
         raise PearPalAuthError(f"PearPal user info rejected the session: {message}")
     data = payload.get("data")
     if not isinstance(data, dict):

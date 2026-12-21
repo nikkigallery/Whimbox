@@ -17,6 +17,8 @@ from typing import Any
 
 import numpy as np
 
+from whimbox.common.logger import logger
+
 from .pearpal_regions import REGIONS
 
 
@@ -27,6 +29,8 @@ MAX_SNAPPY_OUTPUT_BYTES = 512 * 1024 * 1024
 MAX_BUNDLE_BYTES = 32 * 1024 * 1024
 MAX_TILE_BYTES = 5 * 1024 * 1024
 WHIMBOX_PNG_TARGET = "whimbox_full_resolution_png"
+DEFAULT_CACHE_TTL_SECONDS = 86400.0
+CACHE_SCHEMA_VERSION = 2
 
 # Known public-map naming differences. Unicode escapes keep this source ASCII-only.
 DEFAULT_NAME_ALIASES = {
@@ -124,6 +128,7 @@ class PearPalPublicDebugClient:
         refresh: bool = False,
         cache_dir: str | Path | None = None,
         request_interval_seconds: float = 0.5,
+        cache_ttl_seconds: float = DEFAULT_CACHE_TTL_SECONDS,
     ) -> None:
         try:
             self.region = REGIONS[region]
@@ -134,6 +139,8 @@ class PearPalPublicDebugClient:
         self.refresh = refresh
         self.cache_dir = Path(cache_dir) if cache_dir else default_cache_dir()
         self.request_interval_seconds = max(0.0, request_interval_seconds)
+        self.cache_ttl_seconds = max(0.0, float(cache_ttl_seconds))
+        self._schema_checked = False
         self._last_request_at = 0.0
         self._client_id = _validate_client_id(client_id) if client_id else None
         self._allowed_hosts = {
@@ -272,6 +279,48 @@ class PearPalPublicDebugClient:
             "is_256_tile": width == 256 and height == 256,
         }
 
+    def _ensure_cache_schema(self) -> None:
+        if self._schema_checked or self.no_cache:
+            return
+        self._schema_checked = True
+        meta_path = self.cache_dir / "cache-meta.json"
+        current_version = None
+        if meta_path.is_file():
+            try:
+                data = json.loads(meta_path.read_text(encoding="utf-8"))
+                current_version = data.get("schema_version")
+            except (OSError, TypeError, ValueError, json.JSONDecodeError):
+                current_version = None
+        if current_version == CACHE_SCHEMA_VERSION:
+            return
+        if self.cache_dir.exists():
+            for pattern in (
+                "catalog-*.json",
+                "spawner-*.snappy",
+                "stage-spawner-*.snappy",
+                "world-config-*.json",
+            ):
+                for stale_file in self.cache_dir.glob(pattern):
+                    try:
+                        stale_file.unlink()
+                    except OSError:
+                        pass
+        try:
+            _write_json_atomic(meta_path, {"schema_version": CACHE_SCHEMA_VERSION})
+        except OSError:
+            pass
+
+    def _is_cache_fresh(self, cache_path: Path) -> bool:
+        if not cache_path.is_file():
+            return False
+        if self.cache_ttl_seconds == 0:
+            return True
+        try:
+            age_seconds = time.time() - cache_path.stat().st_mtime
+        except OSError:
+            return False
+        return age_seconds < self.cache_ttl_seconds
+
     def _post_cached(
         self,
         api_path: str,
@@ -282,80 +331,103 @@ class PearPalPublicDebugClient:
         if api_path not in PUBLIC_API_PATHS:
             raise PearPalDebugError(f"endpoint is not in the public debug allowlist: {api_path}")
         _reject_forbidden_request_fields(payload)
+        self._ensure_cache_schema()
         cache_path = self.cache_dir / cache_name
-        if not self.no_cache and not self.refresh and cache_path.is_file():
+        if not self.no_cache and not self.refresh and self._is_cache_fresh(cache_path):
             return FetchResult(cache_path.read_bytes(), True, cache_path)
 
-        request_payload = {"client_id": int(self.client_id), **payload}
-        body = json.dumps(request_payload, separators=(",", ":")).encode("utf-8")
-        response, _headers = self._request(
-            "POST",
-            f"{self.region.api_base}{api_path}",
-            body,
-            max_bytes,
-            content_type="application/json",
-        )
+        try:
+            request_payload = {"client_id": int(self.client_id), **payload}
+            body = json.dumps(request_payload, separators=(",", ":")).encode("utf-8")
+            response, _headers = self._request(
+                "POST",
+                f"{self.region.api_base}{api_path}",
+                body,
+                max_bytes,
+                content_type="application/json",
+            )
+        except Exception as exc:
+            if not self.no_cache and cache_path.is_file():
+                logger.warning(
+                    f"PearPal public fetch failed for {cache_name}, falling back to stale cache: {exc}"
+                )
+                return FetchResult(cache_path.read_bytes(), True, cache_path)
+            raise
         if not self.no_cache:
             _write_bytes_atomic(cache_path, response)
             return FetchResult(response, False, cache_path)
         return FetchResult(response, False, None)
 
     def _discover_public_client_id(self) -> str:
+        self._ensure_cache_schema()
         cache_path = self.cache_dir / f"public-client-id-{self.region.name}.json"
-        if not self.no_cache and not self.refresh and cache_path.is_file():
+        if not self.no_cache and not self.refresh and self._is_cache_fresh(cache_path):
             try:
                 cached = json.loads(cache_path.read_text(encoding="utf-8"))
                 return _validate_client_id(str(cached["client_id"]))
             except (KeyError, TypeError, ValueError, json.JSONDecodeError):
                 pass
 
-        html_bytes, _headers = self._request(
-            "GET",
-            self.region.page_url,
-            None,
-            MAX_BUNDLE_BYTES,
-        )
-        html = html_bytes.decode("utf-8", errors="replace")
-        script_sources = re.findall(
-            r"<script[^>]+src=[\"']([^\"']+)[\"']",
-            html,
-            flags=re.IGNORECASE,
-        )
-        custom_urls = [
-            urllib.parse.urljoin(self.region.page_url, source)
-            for source in script_sources
-            if "/js/custom." in source
-        ]
-        if not custom_urls:
-            raise PearPalDebugError(
-                "could not locate the public custom bundle; pass the public client id with --client-id"
-            )
-
-        pattern = re.compile(
-            rf"{re.escape(self.region.client_name)}:\{{clientid:[\"'](\d+)[\"']"
-        )
-        for bundle_url in custom_urls[:1]:
-            bundle_bytes, _headers = self._request(
+        try:
+            html_bytes, _headers = self._request(
                 "GET",
-                bundle_url,
+                self.region.page_url,
                 None,
                 MAX_BUNDLE_BYTES,
             )
-            match = pattern.search(bundle_bytes.decode("utf-8", errors="replace"))
-            if not match:
-                continue
-            client_id = _validate_client_id(match.group(1))
-            if not self.no_cache:
-                _write_json_atomic(
-                    cache_path,
-                    {
-                        "client_id": client_id,
-                        "region": self.region.name,
-                        "source_bundle": bundle_url,
-                        "public_debug_only": True,
-                    },
+            html = html_bytes.decode("utf-8", errors="replace")
+            script_sources = re.findall(
+                r"<script[^>]+src=[\"']([^\"']+)[\"']",
+                html,
+                flags=re.IGNORECASE,
+            )
+            custom_urls = [
+                urllib.parse.urljoin(self.region.page_url, source)
+                for source in script_sources
+                if "/js/custom." in source
+            ]
+            if not custom_urls:
+                raise PearPalDebugError(
+                    "could not locate the public custom bundle; pass the public client id with --client-id"
                 )
-            return client_id
+
+            pattern = re.compile(
+                rf"{re.escape(self.region.client_name)}:\{{clientid:[\"'](\d+)[\"']"
+            )
+            for bundle_url in custom_urls[:1]:
+                bundle_bytes, _headers = self._request(
+                    "GET",
+                    bundle_url,
+                    None,
+                    MAX_BUNDLE_BYTES,
+                )
+                match = pattern.search(bundle_bytes.decode("utf-8", errors="replace"))
+                if not match:
+                    continue
+                client_id = _validate_client_id(match.group(1))
+                if not self.no_cache:
+                    _write_json_atomic(
+                        cache_path,
+                        {
+                            "client_id": client_id,
+                            "region": self.region.name,
+                            "source_bundle": bundle_url,
+                            "public_debug_only": True,
+                        },
+                    )
+                return client_id
+        except Exception as exc:
+            if not self.no_cache and cache_path.is_file():
+                try:
+                    cached = json.loads(cache_path.read_text(encoding="utf-8"))
+                    client_id = _validate_client_id(str(cached["client_id"]))
+                    logger.warning(
+                        f"PearPal client_id discovery failed, falling back to stale cache: {exc}"
+                    )
+                    return client_id
+                except (OSError, KeyError, TypeError, ValueError, json.JSONDecodeError):
+                    pass
+            raise
 
         raise PearPalDebugError(
             "public client id extraction failed; pass the current public id with --client-id"

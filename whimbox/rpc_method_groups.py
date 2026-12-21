@@ -377,6 +377,7 @@ def handle_map_mask_method(method: str, params: Dict[str, Any]) -> Any:
             _parse_optional_string(params.get("region")) or "cn",
             params.get("momo_token"),
             params.get("momo_nid"),
+            silent=_coerce_bool(params.get("silent", False)),
         )
 
     if method == "map_mask.refresh_pearpal_user_state":

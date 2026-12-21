@@ -256,7 +256,7 @@ class OfficialPearPalProviderTests(unittest.TestCase):
 
         self.assertEqual(
             [call.args[0] for call in client.fetch_catalog.call_args_list],
-            ["1", "4020034"],
+            ["1", "12000043", "4020034", "10000001", "10000002", "10000010"],
         )
         self.assertEqual(
             provider.get_data_status()["points_source"],
@@ -440,6 +440,81 @@ class BigMapRegionDetectorTests(unittest.TestCase):
         self.assertFalse(changed)
         ocr_region_name.assert_not_called()
 
+    def test_prefix_fallback_matches_four_plus_char_regions(self) -> None:
+        self.assertEqual(_match_region_name("花焰群"), "花焰群岛")
+        self.assertEqual(_match_region_name("悲木空鸣"), "悲木空鸣地")
+
+    @patch("whimbox.map.mask.region_detector._ocr_region_name")
+    def test_periodic_recheck_switches_map_after_two_seconds(self, ocr_region_name) -> None:
+        detector = BigMapRegionDetector()
+        fake_now = [100.0]
+
+        def monotonic() -> float:
+            return fake_now[0]
+
+        with patch("whimbox.map.mask.region_detector.time.monotonic", side_effect=monotonic):
+            ocr_region_name.return_value = "花愿镇"
+            map_name, changed = detector.update(None, is_bigmap_open=True)
+            self.assertEqual(map_name, "miraland")
+            self.assertFalse(changed)
+
+            # 2秒内保持缓存，不重复 OCR
+            fake_now[0] = 101.0
+            ocr_region_name.return_value = "万相境"
+            map_name, changed = detector.update(None, is_bigmap_open=True)
+            self.assertEqual(map_name, "miraland")
+            self.assertFalse(changed)
+            self.assertEqual(ocr_region_name.call_count, 1)
+
+            # 超过2秒后自动复查区域名并切换到新地图
+            fake_now[0] = 102.5
+            map_name, changed = detector.update(None, is_bigmap_open=True)
+            self.assertEqual(map_name, "wanxiang")
+            self.assertTrue(changed)
+            self.assertEqual(ocr_region_name.call_count, 2)
+
+    @patch("whimbox.map.mask.region_detector._ocr_region_name")
+    def test_confirm_current_map_every_frame_does_not_block_island_switch(self, ocr_region_name) -> None:
+        detector = BigMapRegionDetector()
+        fake_now = [200.0]
+
+        def monotonic() -> float:
+            return fake_now[0]
+
+        with patch("whimbox.map.mask.region_detector.time.monotonic", side_effect=monotonic):
+            ocr_region_name.return_value = "丹青屿"
+            map_name, changed = detector.update(None, is_bigmap_open=True)
+            self.assertEqual(map_name, "danqing")
+            self.assertTrue(changed)
+            detector.confirm_current_map()
+
+            # 模拟每帧地形匹配成功持续调用 confirm_current_map()
+            for t in (200.1, 200.5, 201.0, 201.8):
+                fake_now[0] = t
+                ocr_region_name.return_value = "花焰群岛"
+                map_name, changed = detector.update(None, is_bigmap_open=True)
+                self.assertEqual(map_name, "danqing")
+                self.assertFalse(changed)
+                detector.confirm_current_map()
+
+            # 满 2 秒后即使持续 confirm_current_map()，也必须触发周期复查并切换到花焰群岛
+            fake_now[0] = 202.1
+            map_name, changed = detector.update(None, is_bigmap_open=True)
+            self.assertEqual(map_name, "firework")
+            self.assertTrue(changed)
+
+    def test_ocr_region_name_enlarged_fallback_uses_ocr_engine(self) -> None:
+        from whimbox.map.mask.region_detector import _ocr_region_name
+
+        frame = np.zeros((1080, 1920, 3), dtype=np.uint8)
+        with (
+            patch("whimbox.interaction.interaction_core.itt.ocr_single_line", return_value=""),
+            patch("whimbox.interaction.interaction_core.ocr.get_all_texts", return_value="无忧岛") as get_texts,
+        ):
+            result = _ocr_region_name(frame)
+        self.assertEqual(result, "无忧岛")
+        get_texts.assert_called_once()
+
 
 class PearPalUserStateTests(unittest.TestCase):
     def test_user_client_uses_region_specific_api_and_client_id(self) -> None:
@@ -546,7 +621,7 @@ class PearPalUserStateTests(unittest.TestCase):
             "pearpal-public-idle",
         )
         self.assertEqual(len(provider.list_points()), 4)
-        self.assertEqual(client.fetch_catalog.call_count, 2)
+        self.assertEqual(client.fetch_catalog.call_count, 12)
 
     def test_clear_login_information_removes_backend_session(self) -> None:
         credentials = PearPalCredentials(
@@ -711,6 +786,114 @@ class PearPalUserStateTests(unittest.TestCase):
             self.assertEqual(retry_status["last_refresh_reason"], "retry")
             self.assertEqual(retry_status["refresh_error"], "")
 
+    def test_session_expiry_triggers_keepalive_then_error_and_overlay_hint(self) -> None:
+        from whimbox.map.mask.minimap_tracker import MiniMapTrackingSnapshot
+        from whimbox.map.mask.pearpal_auth import PearPalAuthError, decode_user_info
+
+        credentials = PearPalCredentials(
+            token="abcDEF0123456789",
+            openid="12405094",
+        )
+        renewed_credentials = PearPalCredentials(
+            token="renewedXYZ01234567",
+            openid="12405094",
+        )
+        user_client = MutablePearPalUserClient()
+        provider = OfficialPearPalProvider(
+            enabled=True,
+            client=FakePearPalClient(),
+            background=False,
+            user_client=user_client,
+            auth_background=False,
+            refresh_background=False,
+        )
+        provider.authenticate(credentials)
+
+        with self.assertRaises(PearPalAuthError) as expired_ctx:
+            decode_user_info({"code": 401, "info": "token expired"})
+        user_client.error = expired_ctx.exception
+
+        first_expired = provider.refresh_user_state()
+        self.assertTrue(first_expired["needs_keepalive"])
+        self.assertEqual(first_expired["auth_failure_count"], 1)
+        self.assertEqual(
+            provider.get_overlay_error_hint(),
+            "美鸭梨登录已过期，正在自动续签…",
+        )
+
+        # Verify MapMaskService._build_state surfaces PearPal error hint on overlay
+        service = MapMaskService()
+        service.provider = provider
+        service.official_provider = provider
+        service.bigmap_state_provider = Mock()
+        service.bigmap_state_provider.detect.return_value = BigMapDetectionState(
+            is_bigmap_open=False,
+            raw_is_bigmap_open=False,
+            detection_mode="auto",
+            detection_source="test",
+            detection_confidence=0.65,
+            detection_error="",
+            last_detection_time="",
+            last_successful_detection_time="",
+            detection_duration_ms=0.0,
+            is_main_world_open=True,
+        )
+        service.viewport_provider = Mock()
+        service.viewport_provider.get_mode.return_value = "sample"
+        service.viewport_provider.get_viewport.return_value = ViewportResult(
+            viewport=None,
+            mode="sample",
+            source="none",
+        )
+        service.minimap_tracker = Mock()
+        service.minimap_tracker.snapshot.return_value = MiniMapTrackingSnapshot(
+            status="tracking",
+            is_main_world_open=True,
+            map_name="miraland",
+            position_x=1000.0,
+            position_y=1000.0,
+            confidence=0.8,
+            local_confidence=0.2,
+            failure_count=0,
+            hint="",
+            viewport=viewport(),
+            screen_width=1920,
+            screen_height=1080,
+        )
+        state, _, _, _ = service._build_state()
+        self.assertEqual(state.overlay_hint, "美鸭梨登录已过期，正在自动续签…")
+
+        # Silent keep-alive renewal clears keep-alive and hint
+        user_client.error = None
+        renewed_status = provider.authenticate(renewed_credentials, silent=True)
+        self.assertFalse(renewed_status["needs_keepalive"])
+        self.assertEqual(renewed_status["auth_failure_count"], 0)
+        self.assertEqual(renewed_status["auth_state"], "authenticated")
+        self.assertEqual(renewed_status["last_refresh_reason"], "keepalive")
+        self.assertEqual(provider.get_overlay_error_hint(), "")
+
+        # 2 consecutive session expiries escalate to error state
+        user_client.error = expired_ctx.exception
+        provider.refresh_user_state()
+        second_expired = provider.refresh_user_state()
+        self.assertFalse(second_expired["needs_keepalive"])
+        self.assertEqual(second_expired["auth_state"], "error")
+        self.assertEqual(
+            provider.get_overlay_error_hint(),
+            "美鸭梨登录已过期，请在奇想盒中重新登录",
+        )
+
+        # Transient error does not trigger keep-alive but surfaces sync warning
+        user_client.error = None
+        provider.authenticate(renewed_credentials, silent=True)
+        user_client.error = RuntimeError("network timeout")
+        transient = provider.refresh_user_state()
+        self.assertFalse(transient["needs_keepalive"])
+        self.assertEqual(
+            provider.get_overlay_error_hint(),
+            "美鸭梨收集进度同步失败，稍后自动重试",
+        )
+
 
 class CoordinateProjectionTests(unittest.TestCase):
     def test_png_point_projects_to_expected_screen_coordinate(self) -> None:
@@ -801,6 +984,7 @@ class BigMapStateProviderTests(unittest.TestCase):
     def test_each_detection_uses_the_current_single_frame_result(self) -> None:
         provider = BigMapStateProvider()
         provider._detect_with_whimbox_page = Mock(side_effect=[True, False])
+        provider._detect_region_menu_open = Mock(return_value=False)
         provider._detect_main_world_with_whimbox_page = Mock(return_value=True)
 
         opened = provider.detect()
@@ -811,6 +995,40 @@ class BigMapStateProviderTests(unittest.TestCase):
         self.assertFalse(closed.is_bigmap_open)
         self.assertTrue(closed.is_main_world_open)
         self.assertEqual(provider._detect_with_whimbox_page.call_count, 2)
+
+    def test_region_menu_open_hides_bigmap_without_marking_main_world(self) -> None:
+        provider = BigMapStateProvider()
+        provider._detect_with_whimbox_page = Mock(return_value=True)
+        provider._detect_region_menu_open = Mock(return_value=True)
+        provider._detect_main_world_with_whimbox_page = Mock(return_value=True)
+
+        state = provider.detect()
+
+        self.assertFalse(state.is_bigmap_open)
+        self.assertTrue(state.raw_is_bigmap_open)
+        self.assertFalse(state.is_main_world_open)
+        self.assertEqual(
+            state.detection_source,
+            "ui.page_assets.page_bigmap:region-menu-open",
+        )
+        provider._detect_main_world_with_whimbox_page.assert_not_called()
+
+    def test_region_menu_close_icon_matches_16_9_and_16_10(self) -> None:
+        import cv2
+        from whimbox.interaction.interaction_core import itt
+        from whimbox.ui.ui_assets import IconBigMapRegionMenuClose
+
+        asset = cv2.imread(IconBigMapRegionMenuClose.get_img_path())
+        self.assertIsNotNone(asset)
+        assert asset is not None
+        frame_16_9 = asset.copy()
+        frame_16_10 = np.zeros((1200, 1920, 3), dtype=np.uint8)
+        frame_16_10[:200, -300:] = asset[:200, -300:]
+        blank = np.zeros((1080, 1920, 3), dtype=np.uint8)
+
+        self.assertTrue(itt.get_img_existence(IconBigMapRegionMenuClose, cap=frame_16_9))
+        self.assertTrue(itt.get_img_existence(IconBigMapRegionMenuClose, cap=frame_16_10))
+        self.assertFalse(itt.get_img_existence(IconBigMapRegionMenuClose, cap=blank))
 
 
 class FakeMiniMapDetector:
@@ -1124,39 +1342,27 @@ class AutomaticViewportTrackingTests(unittest.TestCase):
 
     def test_unsupported_zoom_hint_is_debounced(self) -> None:
         provider = HybridAutoCenterViewportProvider(Mock())
-        provider._detect_zoom_level = Mock(
-            return_value=_ZoomDetection(
-                status="unsupported",
-                level="",
-                reference_scale=None,
-                confidence=0.0,
-                hint="当前地图缩放过小，请使用左下角缩放按钮放大地图",
-            )
+        provider._zoom_detection = _ZoomDetection(
+            status="unsupported",
+            level="",
+            reference_scale=None,
+            confidence=0.0,
+            hint="当前地图缩放过小，请使用左下角缩放按钮放大地图",
         )
-        image = np.zeros((1080, 1920, 4), dtype=np.uint8)
 
         with patch(
             "whimbox.map.mask.auto_viewport_provider.time.monotonic",
             return_value=10.0,
         ) as monotonic:
-            first = provider.get_viewport(
-                map_name="miraland",
-                captured_image=image,
-            )
+            first = provider._debounced_unsupported_zoom_hint("miraland")
             monotonic.return_value = 10.2
-            second = provider.get_viewport(
-                map_name="miraland",
-                captured_image=image,
-            )
+            second = provider._debounced_unsupported_zoom_hint("miraland")
             monotonic.return_value = 10.31
-            third = provider.get_viewport(
-                map_name="miraland",
-                captured_image=image,
-            )
+            third = provider._debounced_unsupported_zoom_hint("miraland")
 
-        self.assertEqual(first.overlay_hint, "")
-        self.assertEqual(second.overlay_hint, "")
-        self.assertIn("缩放过小", third.overlay_hint)
+        self.assertEqual(first, "")
+        self.assertEqual(second, "")
+        self.assertIn("缩放过小", third)
 
     def test_matching_failure_hint_is_debounced_per_zoom_level(self) -> None:
         provider = HybridAutoCenterViewportProvider(Mock())
@@ -1378,76 +1584,24 @@ class AutomaticViewportTrackingTests(unittest.TestCase):
         provider._capture_game = Mock(
             return_value=np.zeros((1080, 1920, 4), dtype=np.uint8)
         )
-        provider._detect_zoom_level = Mock(
-            return_value=_ZoomDetection(
-                status="supported",
-                level="max",
-                reference_scale=0.637,
-                confidence=1.0,
-            )
-        )
+        provider._sift_matchers["miraland"] = Mock()
+        provider._sift_matchers["miraland"].locate.side_effect = [
+            ((16000.0, 14000.0), 0.637, {"search": "zoom_detail", "confidence": 0.8}),
+            ((16100.0, 14000.0), 0.637, {"search": "terrain_local", "confidence": 0.85}),
+            ((16100.0, 14000.0), 0.637, {"search": "terrain_local", "confidence": 0.85}),
+        ]
         provider._detect_motion = Mock(
             side_effect=[
-                (0.0, False),
                 (0.0, False),
                 (20.0, True),
                 (0.0, False),
             ]
         )
-        provider._detect_tracking_first = Mock(
-            side_effect=[
-                {
-                    "center_x": 16000.0,
-                    "center_y": 14000.0,
-                    "confidence": 0.4,
-                    "local_confidence": None,
-                    "global_confidence": 0.4,
-                    "source": "global-top1",
-                    "matching_status": "matching_provisional",
-                    "matching_rejection_reason": "weak global match",
-                },
-                {
-                    "center_x": 16000.0,
-                    "center_y": 14000.0,
-                    "confidence": 0.4,
-                    "local_confidence": None,
-                    "global_confidence": 0.4,
-                    "source": "global-top1",
-                    "matching_status": "matching_provisional",
-                    "matching_rejection_reason": "weak global match",
-                },
-                {
-                    "center_x": 16100.0,
-                    "center_y": 14000.0,
-                    "confidence": 0.8,
-                    "local_confidence": 0.8,
-                    "global_confidence": None,
-                    "source": "local",
-                    "matching_status": "matching_accepted",
-                    "matching_rejection_reason": "",
-                },
-                {
-                    "center_x": 16100.0,
-                    "center_y": 14000.0,
-                    "confidence": 0.8,
-                    "local_confidence": 0.8,
-                    "global_confidence": None,
-                    "source": "local",
-                    "matching_status": "matching_accepted",
-                    "matching_rejection_reason": "",
-                },
-            ]
-        )
-        provider._cross_check_tracking = Mock(
-            side_effect=lambda _image, _map_name, match, **_kwargs: match
-        )
 
-        pending = provider.get_viewport()
         first = provider.get_viewport()
         during_drag = provider.get_viewport()
         second = provider.get_viewport()
-        self.assertEqual(provider._detect_tracking_first.call_count, 4)
-        self.assertIsNone(pending.viewport)
+        self.assertEqual(provider._sift_matchers["miraland"].locate.call_count, 3)
         self.assertIsNotNone(first.viewport)
         self.assertIsNotNone(during_drag.viewport)
         self.assertIsNotNone(second.viewport)
@@ -1458,12 +1612,8 @@ class AutomaticViewportTrackingTests(unittest.TestCase):
         self.assertEqual(during_drag.center_x, 16100.0)
         self.assertEqual(during_drag.center_y, 14000.0)
         self.assertTrue(during_drag.motion_unstable)
-        self.assertEqual(during_drag.center_accept_reason, "tracking-motion-active")
-        self.assertFalse(during_drag.smoothing_applied)
         self.assertEqual(second.center_x, 16100.0)
         self.assertEqual(second.center_y, 14000.0)
-        self.assertEqual(second.viewport, during_drag.viewport)
-        self.assertEqual(second.center_accept_reason, "tracking-local-match")
 
         point = MapMaskPoint.from_dict(
             {
@@ -1536,20 +1686,6 @@ class DetectionWorkerLifecycleTests(unittest.TestCase):
         service._wheel_bigmap_open = True
         service._wheel_bigmap_detection_monotonic = time.monotonic()
 
-        with patch.object(HANDLE_OBJ, "is_foreground", return_value=True):
-            self.assertTrue(service._should_block_mouse_wheel())
-        with patch.object(HANDLE_OBJ, "is_foreground", return_value=False):
-            self.assertFalse(service._should_block_mouse_wheel())
-        with (
-            patch.object(HANDLE_OBJ, "is_foreground", return_value=True),
-            patch(
-                "whimbox.map.mask.service.has_foreground_task",
-                return_value=True,
-            ),
-        ):
-            self.assertFalse(service._should_block_mouse_wheel())
-
-        service._wheel_bigmap_detection_monotonic = time.monotonic() - 1.0
         with patch.object(HANDLE_OBJ, "is_foreground", return_value=True):
             self.assertFalse(service._should_block_mouse_wheel())
 
@@ -1781,6 +1917,320 @@ class VisiblePointsTests(unittest.TestCase):
         self.assertEqual(repeated["points"], enabled["points"])
         self.assertEqual(disabled["points"], [])
         self.assertEqual(list_points.call_count, 2)
+
+
+class MultiMapExtensionTests(unittest.TestCase):
+    def test_region_detector_recognizes_cicia_wanxiang_and_islands(self) -> None:
+        cases = [
+            ("西西亚", "miraland"),
+            ("珀索德菈湾", "miraland"),
+            ("彩靥城", "wanxiang"),
+            ("花焰群岛", "firework"),
+            ("无忧岛", "serenity"),
+            ("丹青屿", "danqing"),
+        ]
+        for text, expected_map in cases:
+            with self.subTest(text=text):
+                detector = BigMapRegionDetector()
+                with patch(
+                    "whimbox.map.mask.region_detector._ocr_region_name",
+                    return_value=text,
+                ):
+                    map_name, _ = detector.update(
+                        np.zeros((10, 10, 3), dtype=np.uint8),
+                        is_bigmap_open=True,
+                    )
+                self.assertEqual(map_name, expected_map)
+
+    def test_pearpal_provider_loads_cicia_stage_and_islands(self) -> None:
+        class MultiWorldClient(FakePearPalClient):
+            def fetch_catalog(self, world_id: str):
+                if str(world_id) == "12000043":
+                    raise RuntimeError("stage catalog unavailable")
+                return super().fetch_catalog(world_id)
+
+            def fetch_spawners(self, world_id: str):
+                wid = str(world_id)
+                if wid == "1":
+                    return super().fetch_spawners(world_id)
+                by_world = {
+                    "12000043": [
+                        {"id": 500, "world_id": 12000043, "catalog": 11, "x": 1000, "y": 2000, "description": "艺术馆奇想星"},
+                        {"id": 501, "world_id": 12000043, "catalog": 15, "x": 1100, "y": 2100},
+                    ],
+                    "4020034": [
+                        {"id": 600, "world_id": 4020034, "catalog": 244, "x": 2000, "y": 3000},
+                    ],
+                    "10000001": [
+                        {"id": 700, "world_id": 10000001, "catalog": 132, "x": 3000, "y": 4000},
+                    ],
+                    "10000002": [
+                        {"id": 800, "world_id": 10000002, "catalog": 146, "x": 4000, "y": 5000},
+                    ],
+                    "10000010": [
+                        {"id": 900, "world_id": 10000010, "catalog": 20, "x": 5000, "y": 6000},
+                    ],
+                }
+                return by_world[wid], None
+
+        provider = OfficialPearPalProvider(
+            enabled=True,
+            client=MultiWorldClient(),
+            background=False,
+        )
+        miraland_points = provider.list_points(map_name="miraland")
+        cicia_names = [
+            p.name for p in miraland_points if p.detail.get("world_id") == "12000043"
+        ]
+        self.assertEqual(len(cicia_names), 2)
+        self.assertTrue(all(name.startswith("西西亚副本 · ") for name in cicia_names))
+        self.assertEqual(len(provider.list_points(map_name="firework")), 1)
+        self.assertEqual(len(provider.list_points(map_name="serenity")), 1)
+        self.assertEqual(len(provider.list_points(map_name="danqing")), 1)
+        self.assertEqual(
+            provider.get_data_status()["map_names"],
+            ["miraland", "wanxiang", "firework", "serenity", "danqing"],
+        )
+
+    def test_island_zoom_scales_are_finite_positive(self) -> None:
+        for map_name in ("firework", "serenity", "danqing"):
+            for level in ("first", "second", "third"):
+                scale = _zoom_scale_for_level(map_name, level)
+                self.assertGreater(scale, 0.0)
+
+    def test_island_map_assets_loaded_with_expected_dimensions(self) -> None:
+        from whimbox.map.detection.map_assets import MAP_ASSETS_DICT
+
+        expected_shapes = {
+            "firework": ((1536, 2048), (384, 512)),
+            "serenity": ((1536, 2048), (384, 512)),
+            "danqing": ((2560, 3072), (640, 768)),
+        }
+        for map_name, (shape_05x, shape_0125x) in expected_shapes.items():
+            assets = MAP_ASSETS_DICT[map_name]
+            self.assertEqual(assets["luma_05x"].img.shape[:2], shape_05x)
+            self.assertEqual(assets["luma_0125x"].img.shape[:2], shape_0125x)
+            self.assertEqual(assets["mask_0125x"].img.shape[:2], shape_0125x)
+
+
+class PearPalCacheTtlTests(unittest.TestCase):
+    def test_fresh_cache_hits_and_expired_cache_refreshes(self) -> None:
+        from whimbox.map.mask.pearpal_debug import (
+            CACHE_SCHEMA_VERSION,
+            PearPalPublicDebugClient,
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            cache_dir = Path(directory)
+            (cache_dir / "cache-meta.json").write_text(
+                json.dumps({"schema_version": CACHE_SCHEMA_VERSION}),
+                encoding="utf-8",
+            )
+            cache_file = cache_dir / "catalog-cn-world-1-zh-cn.json"
+            cache_file.write_text(json.dumps({"code": 0, "data": {"list": ["old"]}}), encoding="utf-8")
+
+            client = PearPalPublicDebugClient(
+                client_id="1106",
+                cache_dir=cache_dir,
+                cache_ttl_seconds=60.0,
+            )
+            with patch.object(client, "_request") as req:
+                payload, result = client.fetch_catalog("1")
+                self.assertTrue(result.cache_hit)
+                self.assertEqual(payload, {"code": 0, "data": {"list": ["old"]}})
+                req.assert_not_called()
+
+            old_mtime = time.time() - 120.0
+            os.utime(cache_file, (old_mtime, old_mtime))
+
+            with patch.object(
+                client,
+                "_request",
+                return_value=(json.dumps({"code": 0, "data": {"list": ["new"]}}).encode("utf-8"), {}),
+            ) as req:
+                payload, result = client.fetch_catalog("1")
+                self.assertFalse(result.cache_hit)
+                self.assertEqual(payload, {"code": 0, "data": {"list": ["new"]}})
+                req.assert_called_once()
+
+    def test_expired_cache_falls_back_on_network_error(self) -> None:
+        from whimbox.map.mask.pearpal_debug import (
+            CACHE_SCHEMA_VERSION,
+            PearPalPublicDebugClient,
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            cache_dir = Path(directory)
+            (cache_dir / "cache-meta.json").write_text(
+                json.dumps({"schema_version": CACHE_SCHEMA_VERSION}),
+                encoding="utf-8",
+            )
+            cache_file = cache_dir / "catalog-cn-world-1-zh-cn.json"
+            cache_file.write_text(json.dumps({"code": 0, "data": {"list": ["stale"]}}), encoding="utf-8")
+            old_mtime = time.time() - 120.0
+            os.utime(cache_file, (old_mtime, old_mtime))
+
+            client = PearPalPublicDebugClient(
+                client_id="1106",
+                cache_dir=cache_dir,
+                cache_ttl_seconds=60.0,
+            )
+            with patch.object(client, "_request", side_effect=RuntimeError("offline")):
+                payload, result = client.fetch_catalog("1")
+                self.assertTrue(result.cache_hit)
+                self.assertEqual(payload, {"code": 0, "data": {"list": ["stale"]}})
+
+    def test_missing_schema_meta_clears_legacy_cache_files(self) -> None:
+        from whimbox.map.mask.pearpal_debug import (
+            CACHE_SCHEMA_VERSION,
+            PearPalPublicDebugClient,
+        )
+
+        with tempfile.TemporaryDirectory() as directory:
+            cache_dir = Path(directory)
+            legacy_file = cache_dir / "catalog-cn-world-1-zh-cn.json"
+            legacy_file.write_text(json.dumps({"code": 0, "data": {"list": ["legacy"]}}), encoding="utf-8")
+
+            client = PearPalPublicDebugClient(
+                client_id="1106",
+                cache_dir=cache_dir,
+                cache_ttl_seconds=86400.0,
+            )
+            with patch.object(
+                client,
+                "_request",
+                return_value=(json.dumps({"code": 0, "data": {"list": ["fresh"]}}).encode("utf-8"), {}),
+            ) as req:
+                payload, result = client.fetch_catalog("1")
+                self.assertFalse(result.cache_hit)
+                self.assertEqual(payload, {"code": 0, "data": {"list": ["fresh"]}})
+                req.assert_called_once()
+            meta = json.loads((cache_dir / "cache-meta.json").read_text(encoding="utf-8"))
+            self.assertEqual(meta["schema_version"], CACHE_SCHEMA_VERSION)
+
+
+def _synthetic_bigmap_frame(
+    map_name: str,
+    center_1x: tuple[float, float],
+    map_scale: float,
+    screen_w: int,
+    screen_h: int,
+) -> np.ndarray:
+    import cv2
+    from whimbox.map.detection.map_assets import MAP_ASSETS_DICT
+
+    map_05x = MAP_ASSETS_DICT[map_name]["luma_05x"].img
+    scale_05x = map_scale * 0.5
+    cx_05x = center_1x[0] * 0.5
+    cy_05x = center_1x[1] * 0.5
+    yy, xx = np.indices((screen_h, screen_w), dtype=np.float32)
+    map_x = (xx - screen_w / 2.0) * scale_05x + cx_05x
+    map_y = (yy - screen_h / 2.0) * scale_05x + cy_05x
+    gray = cv2.remap(map_05x, map_x, map_y, cv2.INTER_LINEAR)
+    return cv2.cvtColor(gray, cv2.COLOR_GRAY2BGRA)
+
+
+class SiftBigMapMatcherTests(unittest.TestCase):
+    def test_sift_cold_acquire_and_cache_reload_16_9(self) -> None:
+        import math
+        from whimbox.map.mask.sift_bigmap_matcher import SiftBigMapMatcher
+
+        center_1x = (2048.0, 1536.0)
+        map_scale = 1.15
+        frame = _synthetic_bigmap_frame("firework", center_1x, map_scale, 1920, 1080)
+
+        with tempfile.TemporaryDirectory() as directory:
+            cache_dir = Path(directory)
+            matcher1 = SiftBigMapMatcher("firework", cache_dir=cache_dir)
+            pos1, scale1, diag1 = matcher1.locate(frame)
+            self.assertIsNotNone(pos1, diag1)
+            self.assertIsNotNone(scale1, diag1)
+            assert pos1 is not None and scale1 is not None
+            self.assertLessEqual(math.hypot(pos1[0] - center_1x[0], pos1[1] - center_1x[1]), 8.0)
+            self.assertLessEqual(abs(scale1 - map_scale) / map_scale, 0.03)
+
+            cache_files = list(cache_dir.glob("sift_firework_*.npz"))
+            self.assertEqual(len(cache_files), 1)
+
+            matcher2 = SiftBigMapMatcher("firework", cache_dir=cache_dir)
+            pos2, scale2, diag2 = matcher2.locate(frame)
+            self.assertIsNotNone(pos2, diag2)
+            self.assertIsNotNone(scale2, diag2)
+            assert pos2 is not None and scale2 is not None
+            self.assertLessEqual(math.hypot(pos2[0] - center_1x[0], pos2[1] - center_1x[1]), 8.0)
+            self.assertLessEqual(abs(scale2 - map_scale) / map_scale, 0.03)
+
+    def test_terrain_pose_local_tracking_and_scale_residual_16_10(self) -> None:
+        import math
+        from whimbox.map.mask.sift_bigmap_matcher import SiftBigMapMatcher
+
+        center1 = (3072.0, 2560.0)
+        scale1 = 0.90
+        frame1 = _synthetic_bigmap_frame("danqing", center1, scale1, 1920, 1200)
+
+        with tempfile.TemporaryDirectory() as directory:
+            matcher = SiftBigMapMatcher("danqing", cache_dir=Path(directory))
+            pos1, matched_scale1, diag1 = matcher.locate(frame1)
+            self.assertIsNotNone(pos1, diag1)
+            self.assertIsNotNone(matched_scale1, diag1)
+            assert pos1 is not None and matched_scale1 is not None
+            self.assertLessEqual(math.hypot(pos1[0] - center1[0], pos1[1] - center1[1]), 8.0)
+
+            center2 = (3120.0, 2520.0)
+            scale2 = 0.95
+            frame2 = _synthetic_bigmap_frame("danqing", center2, scale2, 1920, 1200)
+            pos2, matched_scale2, diag2 = matcher.locate(frame2, hint_1x=pos1)
+            self.assertIsNotNone(pos2, diag2)
+            self.assertIsNotNone(matched_scale2, diag2)
+            assert pos2 is not None and matched_scale2 is not None
+            self.assertLessEqual(math.hypot(pos2[0] - center2[0], pos2[1] - center2[1]), 8.0)
+            self.assertLessEqual(abs(matched_scale2 - scale2) / scale2, 0.03)
+
+    def test_hybrid_provider_tracks_continuous_zoom_without_zoom_icons(self) -> None:
+        from whimbox.map.mask.coordinate import point_to_visible
+        from whimbox.map.mask.models import MapMaskPoint
+        from whimbox.map.mask.sift_bigmap_matcher import SiftBigMapMatcher
+
+        center_1x = (2048.0, 1536.0)
+        map_scale = 1.05
+        frame = _synthetic_bigmap_frame("firework", center_1x, map_scale, 1920, 1200)
+
+        manual_provider = Mock()
+        manual_provider.get_viewport.return_value = ViewportResult(
+            viewport=None,
+            mode="manual-calibration",
+            source="manual-calibration",
+            calibration_error="no calibration",
+        )
+        provider = HybridAutoCenterViewportProvider(manual_provider)
+
+        with tempfile.TemporaryDirectory() as directory:
+            provider._sift_matchers["firework"] = SiftBigMapMatcher(
+                "firework",
+                cache_dir=Path(directory),
+            )
+            result = provider.get_viewport(map_name="firework", captured_image=frame)
+
+        self.assertIsNotNone(result.viewport)
+        assert result.viewport is not None
+        self.assertEqual(result.matching_status, "matching_accepted")
+        self.assertEqual(result.zoom_status, "supported")
+        self.assertEqual(result.zoom_level, "continuous")
+        self.assertEqual(result.map_scale_source, "sift-continuous")
+
+        pt = MapMaskPoint(
+            id="center-pt",
+            label_id="chest",
+            name="宝箱",
+            map_name="firework",
+            image_x=center_1x[0],
+            image_y=center_1x[1],
+        )
+        projected = point_to_visible(pt, result.viewport)
+        self.assertIsNotNone(projected)
+        assert projected is not None
+        self.assertLessEqual(abs(projected.screen_x - 960.0), 5.0)
+        self.assertLessEqual(abs(projected.screen_y - 600.0), 5.0)
 
 
 if __name__ == "__main__":

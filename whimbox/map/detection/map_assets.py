@@ -57,12 +57,27 @@ HomeBigMap = MapAsset("w8000001_v1_luma_0125x")
 # 家园地图，可匹配位置遮罩
 HomeBigMapMask = MapAsset("w8000001_v1_mask_0125x")
 
-# 家园地图，用于小地图位置匹配
+# 万相境地图，用于小地图位置匹配
 WanXiangMap = MapAsset("w4020034_luma_05x")
-# 家园地图，用于大地图匹配
+# 万相境地图，用于大地图匹配
 WanXiangBigMap = MapAsset("w4020034_luma_0125x")
-# 家园地图，可匹配位置遮罩
+# 万相境地图，可匹配位置遮罩
 WanXiangBigMapMask = MapAsset("w4020034_mask_0125x")
+
+# 花焰群岛地图
+FireworkMap = MapAsset("w10000001_luma_05x")
+FireworkBigMap = MapAsset("w10000001_luma_0125x")
+FireworkBigMapMask = MapAsset("w10000001_mask_0125x")
+
+# 无忧岛地图
+SerenityMap = MapAsset("w10000002_luma_05x")
+SerenityBigMap = MapAsset("w10000002_luma_0125x")
+SerenityBigMapMask = MapAsset("w10000002_mask_0125x")
+
+# 丹青屿地图
+DanqingMap = MapAsset("w10000010_luma_05x")
+DanqingBigMap = MapAsset("w10000010_luma_0125x")
+DanqingBigMapMask = MapAsset("w10000010_mask_0125x")
 
 MAP_ASSETS_DICT = {
     MAP_NAME_MIRALAND: {
@@ -84,5 +99,20 @@ MAP_ASSETS_DICT = {
         "luma_05x": WanXiangMap,
         "luma_0125x": WanXiangBigMap,
         "mask_0125x": WanXiangBigMapMask
-    }
+    },
+    MAP_NAME_FIREWORK: {
+        "luma_05x": FireworkMap,
+        "luma_0125x": FireworkBigMap,
+        "mask_0125x": FireworkBigMapMask
+    },
+    MAP_NAME_SERENITY: {
+        "luma_05x": SerenityMap,
+        "luma_0125x": SerenityBigMap,
+        "mask_0125x": SerenityBigMapMask
+    },
+    MAP_NAME_DANQING: {
+        "luma_05x": DanqingMap,
+        "luma_0125x": DanqingBigMap,
+        "mask_0125x": DanqingBigMapMask
+    },
 }
