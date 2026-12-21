@@ -251,6 +251,7 @@ def _scroll_area(position, distance, scroll_pos, stop_flag):
         if stop_flag.is_set():
             return None, False, scroll_pos
         itt.move_to(candidate, anchor=position.anchor)
+        time.sleep(0.2)
         # 移动鼠标后的画面作基准，避免把悬停样式误判为滚动。
         before = itt.capture(anchor_posi=position)
         if stop_flag.is_set() or before is None or not before.size:
