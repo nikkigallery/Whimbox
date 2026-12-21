@@ -26,6 +26,13 @@ def _database():
         db.execute("""CREATE TABLE IF NOT EXISTS step_order(seq INTEGER PRIMARY KEY AUTOINCREMENT,
                    day TEXT, account TEXT, label TEXT,
                    UNIQUE(day,account,label))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS path_runs(
+                   id INTEGER PRIMARY KEY AUTOINCREMENT,
+                   day TEXT NOT NULL,
+                   path_name TEXT NOT NULL,
+                   status TEXT NOT NULL,
+                   message TEXT NOT NULL DEFAULT '',
+                   finished_at TEXT NOT NULL)""")
         if db.execute("PRAGMA user_version").fetchone()[0] == 0:
             _repair_ocr_uid_suffixes(db)
             db.execute("PRAGMA user_version = 1")
@@ -115,6 +122,20 @@ def record_step(account, label, status, reason=""):
         return inserted or reason_updated
 
 
+def record_path_run(path_name, status, message=""):
+    today = date.today().isoformat()
+    finished_at = datetime.now().astimezone().strftime("%H:%M:%S")
+    clean_name = str(path_name or "").strip()[:120] or "未命名路线"
+    clean_status = status if status in {"success", "failed", "stopped"} else "failed"
+    clean_message = str(message or "").strip()[:300]
+    with _database() as db:
+        db.execute(
+            "INSERT INTO path_runs(day, path_name, status, message, finished_at) VALUES (?,?,?,?,?)",
+            (today, clean_name, clean_status, clean_message, finished_at),
+        )
+    return True
+
+
 # Recognized dispatch materials in the CN journal (schedule module 5766).
 _DIG_MATERIALS = frozenset("""
 风铃子 花球娘 尖帽仙 美甲金龟 兔尾绒团 瓜子珠 兔兔妆粉 草绒球 滋滋花粉 飞球果 满满果 风絮草
@@ -189,6 +210,19 @@ def overview():
         ):
             if label not in _LEGACY_ABILITY_STEPS:
                 step_order.setdefault(account, []).append(label)
+        path_runs = [
+            {
+                "id": row[0],
+                "path_name": row[1],
+                "status": row[2],
+                "message": row[3],
+                "finished_at": row[4],
+            }
+            for row in db.execute(
+                "SELECT id, path_name, status, message, finished_at FROM path_runs WHERE day=? ORDER BY id DESC",
+                (today,),
+            )
+        ]
     return {
         "day": today,
         "roles": roles,
@@ -196,6 +230,7 @@ def overview():
         "failed": failed,
         "failed_reasons": failed_reasons,
         "step_order": step_order,
+        "path_runs": path_runs,
     }
 
 

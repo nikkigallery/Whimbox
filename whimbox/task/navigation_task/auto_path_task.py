@@ -84,6 +84,8 @@ class AutoPathTask(TaskTemplate):
             point.position = [pngmap_position[0], pngmap_position[1]]
 
         self._init_loop_segments()
+        self._fatal_error_message: str | None = None
+        self._validate_required_macros()
         
         # 各种状态记录
         self.stuck_time = None
@@ -143,6 +145,26 @@ class AutoPathTask(TaskTemplate):
                 "completed_count": 0,
                 "finished": False,
             }
+
+    def _validate_required_macros(self) -> None:
+        if self.path_info.test_mode:
+            return
+        missing_macros: list[str] = []
+        seen_missing: set[str] = set()
+        for point in self.path_points:
+            if point.action not in (ACTION_MACRO, ACTION_MINIGAME):
+                continue
+            macro_name = str(point.action_params or "").strip()
+            if not macro_name:
+                raise ValueError(f"路线「{self.path_info.name}」第 {point.id} 个点位未配置宏名称")
+            if scripts_manager.query_macro(macro_name, return_one=True) is None:
+                if macro_name not in seen_missing:
+                    seen_missing.add(macro_name)
+                    missing_macros.append(macro_name)
+        if missing_macros:
+            raise ValueError(
+                f"路线「{self.path_info.name}」缺少所需的宏：{', '.join(missing_macros)}，请先下载或创建对应的宏"
+            )
 
     def _has_reached_expected_num(self):
         return (
@@ -346,6 +368,8 @@ class AutoPathTask(TaskTemplate):
             self.check_interruption()
             time.sleep(self.step_sleep)
             self.once_loop_time = time.time() - start_time
+        if self._fatal_error_message:
+            return STEP_NAME_FINISH
         return "step2"
 
     def _resume_after_pause(self):
@@ -628,18 +652,48 @@ class AutoPathTask(TaskTemplate):
                         keybind.resolve_game_key(self.target_point.action_params)
                     )
                 elif self.target_point.action == ACTION_MINIGAME:
-                    macro_name = self.target_point.action_params
-                    if macro_name is not None:
+                    macro_name = str(self.target_point.action_params or "").strip()
+                    if not macro_name:
+                        err_msg = f"路线「{self.path_info.name}」第 {self.target_point.id} 个点位未配置小游戏宏名称"
+                        self._fatal_error_message = err_msg
+                        self.update_task_result(status=STATE_TYPE_FAILED, message=err_msg, force_update=True)
+                        return True
+                    try:
                         from whimbox.task.minigame_task.minigame_task import MinigameTask
                         minigame_task = MinigameTask(self.session_id, macro_name)
                         task_result = minigame_task.task_run()
+                    except Exception as exc:
+                        err_msg = str(exc) or f"小游戏宏「{macro_name}」执行失败"
+                        self._fatal_error_message = err_msg
+                        self.update_task_result(status=STATE_TYPE_FAILED, message=err_msg, force_update=True)
+                        return True
+                    if task_result is not None and task_result.status not in (STATE_TYPE_SUCCESS, STATE_TYPE_STOP):
+                        err_msg = str(task_result.message or f"小游戏宏「{macro_name}」执行失败")
+                        self._fatal_error_message = err_msg
+                        self.update_task_result(status=STATE_TYPE_FAILED, message=err_msg, force_update=True)
+                        return True
                 elif self.target_point.action == ACTION_MACRO:
                     if not self.path_info.test_mode:
-                        macro_name = self.target_point.action_params
-                        if macro_name is not None:
+                        macro_name = str(self.target_point.action_params or "").strip()
+                        if not macro_name:
+                            err_msg = f"路线「{self.path_info.name}」第 {self.target_point.id} 个点位未配置宏名称"
+                            self._fatal_error_message = err_msg
+                            self.update_task_result(status=STATE_TYPE_FAILED, message=err_msg, force_update=True)
+                            return True
+                        try:
                             from whimbox.task.macro_task.run_macro_task import RunMacroTask
                             macro_task = RunMacroTask(self.session_id, macro_name)
                             task_result = macro_task.task_run()
+                        except Exception as exc:
+                            err_msg = str(exc) or f"宏「{macro_name}」执行失败"
+                            self._fatal_error_message = err_msg
+                            self.update_task_result(status=STATE_TYPE_FAILED, message=err_msg, force_update=True)
+                            return True
+                        if task_result is not None and task_result.status not in (STATE_TYPE_SUCCESS, STATE_TYPE_STOP):
+                            err_msg = str(task_result.message or f"宏「{macro_name}」执行失败")
+                            self._fatal_error_message = err_msg
+                            self.update_task_result(status=STATE_TYPE_FAILED, message=err_msg, force_update=True)
+                            return True
                     else:
                         self.log_to_gui("测试跑图路线中，不进行宏操作")
                         time.sleep(2)
@@ -806,13 +860,13 @@ class AutoPathTask(TaskTemplate):
                 f"{segment.name or segment.id} {state['completed_count']}轮"
             )
         if len(self.material_count_dict) > 0:
-            message = "自动跑图完成，获得材料："
+            message = f"路线「{self.path_info.name}」跑图完成，获得材料："
             res = []
             for material_name, count in self.material_count_dict.items():
                 res.append(f"{material_name} x {count}")
             message += ", ".join(res)
         else:
-            message = "自动跑图完成"
+            message = f"路线「{self.path_info.name}」跑图完成"
         if loop_summaries:
             message += "；循环：" + "，".join(loop_summaries)
         self.update_task_result(message=message)

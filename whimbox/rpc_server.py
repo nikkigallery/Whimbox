@@ -276,6 +276,25 @@ def _start_overlay_hotkey_listener() -> None:
     logger.info("Overlay global hotkey listener started")
 
 
+def _record_path_run_if_needed(
+    tool_id: str,
+    input_data: Dict[str, Any],
+    *,
+    status: str,
+    message: str,
+) -> None:
+    if tool_id != "nikki.load_path":
+        return
+    try:
+        from whimbox import dashboard
+
+        path_name = str(input_data.get("path_name") or "").strip() or "未命名路线"
+        dashboard.record_path_run(path_name, status, message)
+        _notify("event.dashboard.changed", {})
+    except Exception as exc:  # noqa: BLE001
+        logger.warning(f"failed to record path run to dashboard: {exc}")
+
+
 async def _run_registered_task(
     task: Any,
     *,
@@ -346,6 +365,7 @@ async def _run_registered_task(
                 ui_behavior=ui_behavior,
             )
             msg = str((result or {}).get("message") or "任务已停止")
+            _record_path_run_if_needed(tool_id, input_data, status="stopped", message=msg)
             _notify(
                 "event.run.log",
                 {
@@ -361,6 +381,7 @@ async def _run_registered_task(
         elif result_status in {"error", "failed", "busy"}:
             error_msg = str((result or {}).get("message") or "Task failed")
             task_manager.set_state(task.task_id, "ERROR", error=error_msg, result=result)
+            _record_path_run_if_needed(tool_id, input_data, status="failed", message=error_msg)
             _notify_run_status(
                 session_id=session_id,
                 run_id=task.task_id,
@@ -385,6 +406,8 @@ async def _run_registered_task(
             )
         else:
             task_manager.set_state(task.task_id, "SUCCESS", result=result)
+            msg = str((result or {}).get("message") or "任务已完成")
+            _record_path_run_if_needed(tool_id, input_data, status="success", message=msg)
             _notify_run_status(
                 session_id=session_id,
                 run_id=task.task_id,
@@ -394,7 +417,6 @@ async def _run_registered_task(
                 result=result,
                 ui_behavior=ui_behavior,
             )
-            msg = str((result or {}).get("message") or "任务已完成")
             _notify(
                 "event.run.log",
                 {
@@ -410,6 +432,7 @@ async def _run_registered_task(
     except asyncio.CancelledError:
         cancelled_result = {"status": "stop", "message": "手动停止"}
         task_manager.set_state(task.task_id, "CANCELLED", result=cancelled_result)
+        _record_path_run_if_needed(tool_id, input_data, status="stopped", message="手动停止")
         _notify_run_status(
             session_id=session_id,
             run_id=task.task_id,
@@ -435,6 +458,7 @@ async def _run_registered_task(
         import traceback
         logger.error(traceback.format_exc())
         task_manager.set_state(task.task_id, "ERROR", error=str(exc))
+        _record_path_run_if_needed(tool_id, input_data, status="failed", message=str(exc))
         _notify_run_status(
             session_id=session_id,
             run_id=task.task_id,
