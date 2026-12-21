@@ -542,6 +542,9 @@
   "IconBigMapMaxScaleJoyStick": {
     "rel_path": "imgs\\Windows\\BigMap\\IconBigMapMaxScaleJoyStick.png"
   },
+  "IconBigMapRegionMenuClose": {
+    "rel_path": "imgs\\Windows\\BigMap\\IconBigMapRegionMenuClose.png"
+  },
   "IconBigMapSecondScale": {
     "rel_path": "imgs\\Windows\\BigMap\\IconBigMapSecondScale.png"
   },
@@ -1252,6 +1255,33 @@
   },
   "w01_v13_mask_0125x": {
     "rel_path": "imgs\\Maps\\w01_v13_mask_0125x.png"
+  },
+  "w10000001_luma_0125x": {
+    "rel_path": "imgs\\Maps\\w10000001_luma_0125x.png"
+  },
+  "w10000001_luma_05x": {
+    "rel_path": "imgs\\Maps\\w10000001_luma_05x.png"
+  },
+  "w10000001_mask_0125x": {
+    "rel_path": "imgs\\Maps\\w10000001_mask_0125x.png"
+  },
+  "w10000002_luma_0125x": {
+    "rel_path": "imgs\\Maps\\w10000002_luma_0125x.png"
+  },
+  "w10000002_luma_05x": {
+    "rel_path": "imgs\\Maps\\w10000002_luma_05x.png"
+  },
+  "w10000002_mask_0125x": {
+    "rel_path": "imgs\\Maps\\w10000002_mask_0125x.png"
+  },
+  "w10000010_luma_0125x": {
+    "rel_path": "imgs\\Maps\\w10000010_luma_0125x.png"
+  },
+  "w10000010_luma_05x": {
+    "rel_path": "imgs\\Maps\\w10000010_luma_05x.png"
+  },
+  "w10000010_mask_0125x": {
+    "rel_path": "imgs\\Maps\\w10000010_mask_0125x.png"
   },
   "w14000000_v2": {
     "rel_path": "imgs\\Maps\\w14000000_v2.png"
