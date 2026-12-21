@@ -187,6 +187,7 @@ class SylvanGlowTask(TaskTemplate):
                     if active_streak >= _CONFIRM_FRAMES:
                         ability_manager.is_sylvan_glow = True
                         logger.info(f"引蝶能力开启成功（补按退出循环 {exit_presses} 次）")
+                        itt.delay(1.0, comment="等待引蝶能力后摇结束")
                         self.update_task_result(status=STATE_TYPE_SUCCESS, message="引蝶能力开启成功")
                         return
                 else:

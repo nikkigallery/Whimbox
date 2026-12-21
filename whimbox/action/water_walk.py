@@ -67,6 +67,7 @@ class WaterWalkStartTask(TaskTemplate):
             self.need_stop,
             timeout=_START_TIMEOUT,
         ):
+            itt.delay(1.0, comment="等待水上漫步开启后摇结束")
             self.update_task_result(status=STATE_TYPE_SUCCESS, message="水上漫步能力开启成功")
             return
 
@@ -96,6 +97,7 @@ class WaterWalkEndTask(TaskTemplate):
             self.need_stop,
             timeout=_END_TIMEOUT,
         ):
+            itt.delay(1.0, comment="等待水上漫步结束后摇结束")
             self.update_task_result(status=STATE_TYPE_SUCCESS, message="水上漫步能力结束成功")
             return
 
