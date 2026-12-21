@@ -240,9 +240,10 @@ class Map(MiniMap, BigMap):
 
     def _switch_to_area(self, tp_province, tp_region):
 
-        def expand_province_dropdown(tp_province, first_region, text_box_dict):
-            # 如果识别出“纪念山地”，说明心愿原野下拉框已展开
-            if not first_region in text_box_dict:
+        def expand_province_dropdown(tp_province, known_regions, text_box_dict):
+            # 如果识别出子区域，说明该省级下拉框已展开
+            regions = (known_regions,) if isinstance(known_regions, str) else tuple(known_regions)
+            if not any(region in text_box_dict for region in regions):
                 box = text_box_dict[tp_province]
                 AreaBigMapRegionSelect.click(target_box=box)
                 time.sleep(0.5)
@@ -280,6 +281,12 @@ class Map(MiniMap, BigMap):
                         expand_province_dropdown(tp_province, "纪念山地", text_box_dict)
                     elif tp_province == "伊赞之土":
                         expand_province_dropdown(tp_province, "巨木之森", text_box_dict)
+                    elif tp_province == "西西亚":
+                        expand_province_dropdown(
+                            tp_province,
+                            ("西西亚城", "茜尔梅斯", "茜尔梅斯·浊息之沼"),
+                            text_box_dict,
+                        )
 
                 if tp_province in ["星海"]:
                     self.update_region_and_map_name()
