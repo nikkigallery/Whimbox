@@ -126,7 +126,7 @@ class JihuaTask(TaskTemplate):
             self.log_to_gui("已允许消耗所有活跃能量！")
             if not DEBUG_MODE:
                 wait_until_appear_then_click(ButtonJihuaNumMax)
-                time.sleep(0.2)
+                time.sleep(0.25)
             else:
                 self.log_to_gui("debug下，不消耗所有能量，为了能多测几次")
         if wait_until_appear_then_click(ButtonJihuaNumConfirm):

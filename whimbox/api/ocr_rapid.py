@@ -42,16 +42,16 @@ class RapidOcr():
                 text = text.replace(i, REPLACE_DICT[i])
         return text
 
-    def analyze(self, img):
+    def analyze(self, img, **kwargs):
         """直接调用 RapidOCR 的接口"""
         with self._lock:
-            result = self.ocr(img)
+            result = self.ocr(img, **kwargs)
             return result
 
-    def get_all_texts(self, img, mode=0, per_monitor=False):
+    def get_all_texts(self, img, mode=0, per_monitor=False, **kwargs):
         if per_monitor:
             pt = time.time()
-        res = self.analyze(img)  # res is a RapidOCROutput object
+        res = self.analyze(img, **kwargs)  # res is a RapidOCROutput object
 
         rec_texts = []
         if res and hasattr(res, 'txts') and res.txts:
