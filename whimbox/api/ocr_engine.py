@@ -77,13 +77,21 @@ class OcrEngine:
                 reason = f"DirectML 初始化失败: {exc}"
         logger.info(f"OCR: CPU / 4 线程 / {reason}")
 
+    def _invoke(self, img, **kwargs):
+        engine = self.engine
+        prev_flags = (engine.use_det, engine.use_cls, engine.use_rec)
+        try:
+            return engine(img, **kwargs)
+        finally:
+            engine.use_det, engine.use_cls, engine.use_rec = prev_flags
+
     def __call__(self, img, **kwargs):
         try:
-            return self.engine(img, **kwargs)
+            return self._invoke(img, **kwargs)
         except ONNXRuntimeError as exc:
             if self.gpu is None:
                 raise
             logger.warning(f"OCR: CPU / 4 线程 / {self.gpu.name} 推理失败，本次运行不再尝试 GPU: {exc}")
         self.engine = _GameOCR(config_path=self.config_path)
         self.gpu = None
-        return self.engine(img, **kwargs)
+        return self._invoke(img, **kwargs)

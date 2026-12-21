@@ -78,10 +78,12 @@ class RapidOcr():
         cv2.waitKey(0)
 
     def detect_and_ocr(self, img, show_res=False):
-        res = self.analyze(img)
+        res = self.analyze(img, use_det=True, use_rec=True)
         ret = {}
-        if res and res.boxes is not None and res.txts is not None:
-            for box, txt in zip(res.boxes, res.txts):
+        boxes = getattr(res, "boxes", None)
+        txts = getattr(res, "txts", None)
+        if boxes is not None and txts is not None:
+            for box, txt in zip(boxes, txts):
                 if len(txt) > 1:
                     # 简化为左上角和右下角坐标，方便后续点击
                     x_coords = [point[0] for point in box]

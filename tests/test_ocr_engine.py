@@ -55,3 +55,51 @@ class OcrDeviceTests(unittest.TestCase):
         factory.return_value.side_effect = ONNXRuntimeError("CPU failure")
         with self.assertRaises(ONNXRuntimeError):
             engine("frame")
+
+    def test_call_restores_use_flags_after_override_and_exception(self):
+        engine = OcrEngine.__new__(OcrEngine)
+        engine.config_path, engine.gpu = "ocr.yaml", None
+
+        class FakeEngine:
+            def __init__(self):
+                self.use_det = True
+                self.use_cls = False
+                self.use_rec = True
+                self.should_fail = False
+
+            def __call__(self, img, use_det=None, use_cls=None, use_rec=None, **_kwargs):
+                if use_det is not None:
+                    self.use_det = use_det
+                if use_cls is not None:
+                    self.use_cls = use_cls
+                if use_rec is not None:
+                    self.use_rec = use_rec
+                if self.should_fail:
+                    raise RuntimeError("boom")
+                return "ok"
+
+        fake = FakeEngine()
+        engine.engine = fake
+
+        self.assertEqual(engine("frame", use_det=False, use_cls=True, use_rec=True), "ok")
+        self.assertEqual((fake.use_det, fake.use_cls, fake.use_rec), (True, False, True))
+
+        fake.should_fail = True
+        with self.assertRaises(RuntimeError):
+            engine("frame", use_det=False, use_cls=True, use_rec=False)
+        self.assertEqual((fake.use_det, fake.use_cls, fake.use_rec), (True, False, True))
+
+
+class RapidOcrDetectAndOcrTests(unittest.TestCase):
+    def test_detect_and_ocr_handles_missing_boxes_and_passes_det_rec_flags(self):
+        from whimbox.api.ocr_rapid import RapidOcr
+
+        instance = RapidOcr.__new__(RapidOcr)
+        instance.analyze = Mock(return_value=SimpleNamespace(txts=("1",)))
+
+        result = instance.detect_and_ocr(np.zeros((10, 10, 3), dtype=np.uint8))
+
+        self.assertEqual(result, {})
+        instance.analyze.assert_called_once()
+        _, kwargs = instance.analyze.call_args
+        self.assertEqual(kwargs, {"use_det": True, "use_rec": True})
