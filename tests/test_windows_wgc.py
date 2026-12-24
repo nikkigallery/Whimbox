@@ -166,6 +166,107 @@ class WgcTests(unittest.TestCase):
             self.assertEqual(session.read(fake_loop), "f5")
         self.assertTrue(session.pool.frames[-1].closed)
 
+    def _make_fake_session(self, *, client_size=(320, 180)):
+        import threading
+        from types import SimpleNamespace
+
+        class FakeFrame:
+            def __init__(self, tag):
+                self.tag = tag
+                self.content_size = SimpleNamespace(width=client_size[0], height=client_size[1])
+                self.closed = False
+
+            def close(self):
+                self.closed = True
+
+        class FakePool:
+            def __init__(self):
+                self.queue = []
+                self.frames = []
+
+            def push(self, tag, session):
+                frame = FakeFrame(tag)
+                self.frames.append(frame)
+                self.queue.append(frame)
+                session._on_frame_arrived(self, None)
+                return frame
+
+            def try_get_next_frame(self):
+                return self.queue.pop(0) if self.queue else None
+
+        session = object.__new__(WindowSession)
+        session.hwnd = 1
+        session.size = client_size
+        session.pool = FakePool()
+        session._frame_lock = threading.Lock()
+        session._frame_ready = threading.Event()
+        session._closed = False
+        session._latest_frame = None
+        session._latest_frame_at = 0.0
+        session._last_image = None
+        session.STALE_WAIT_TIMEOUT = 0.06
+        session.INITIAL_WAIT_TIMEOUT = 0.08
+        return session
+
+    def test_stale_frame_waits_for_newer_frame_before_returning(self):
+        import threading
+        from types import SimpleNamespace
+
+        session = self._make_fake_session()
+        stale = session.pool.push("old", session)
+        session._latest_frame_at = time.monotonic() - 0.1
+
+        def push_newer():
+            time.sleep(0.015)
+            session.pool.push("new", session)
+
+        producer = threading.Thread(target=push_newer)
+        producer.start()
+        try:
+            fake_loop = SimpleNamespace(run_until_complete=lambda value: value)
+            with patch("whimbox.platform.windows.wgc._client_slice", return_value=(slice(0, 180), slice(0, 320))), \
+                 patch.object(session, "_pixels", new=lambda frame, _ys, _xs: frame.tag):
+                self.assertEqual(session.read(fake_loop), "new")
+        finally:
+            producer.join()
+        self.assertTrue(stale.closed)
+
+    def test_stale_frame_falls_back_to_itself_when_window_is_static(self):
+        from types import SimpleNamespace
+
+        session = self._make_fake_session()
+        stale = session.pool.push("old_static", session)
+        session._latest_frame_at = time.monotonic() - 0.1
+
+        fake_loop = SimpleNamespace(run_until_complete=lambda value: value)
+        with patch("whimbox.platform.windows.wgc._client_slice", return_value=(slice(0, 180), slice(0, 320))), \
+             patch.object(session, "_pixels", new=lambda frame, _ys, _xs: frame.tag):
+            self.assertEqual(session.read(fake_loop), "old_static")
+        self.assertTrue(stale.closed)
+
+    def test_static_window_reuses_last_image_without_timeout(self):
+        from types import SimpleNamespace
+        import numpy as np
+
+        session = self._make_fake_session()
+        session.pool.push("f1", session)
+        img1 = np.full((180, 320, 4), 77, dtype=np.uint8)
+
+        fake_loop = SimpleNamespace(run_until_complete=lambda value: value)
+        with patch("whimbox.platform.windows.wgc._client_slice", return_value=(slice(0, 180), slice(0, 320))), \
+             patch.object(session, "_pixels", new=lambda _frame, _ys, _xs: img1), \
+             patch("whimbox.platform.windows.wgc.win32gui.GetClientRect", return_value=(0, 0, 320, 180)) as get_rect:
+            first = session.read(fake_loop)
+            second = session.read(fake_loop)
+            self.assertTrue(np.array_equal(first, img1))
+            self.assertTrue(np.array_equal(second, img1))
+            self.assertIsNot(second, session._last_image)
+
+            # If client size changed while static, do not reuse stale dimensions.
+            get_rect.return_value = (0, 0, 400, 225)
+            with self.assertRaises(TimeoutError):
+                session.read(fake_loop)
+
     @unittest.skipUnless(os.getenv("WHIMBOX_WGC_SMOKE") == "1", "requires interactive Windows desktop")
     def test_real_window(self):
         import ctypes

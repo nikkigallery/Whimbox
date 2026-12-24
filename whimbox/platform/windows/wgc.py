@@ -71,6 +71,14 @@ def _client_slice(hwnd, size):
 
 
 class WindowSession:
+    FRESH_FRAME_MAX_AGE = 0.03
+    STALE_WAIT_TIMEOUT = 0.15
+    INITIAL_WAIT_TIMEOUT = 0.35
+
+    _latest_frame = None
+    _latest_frame_at = 0.0
+    _last_image = None
+
     def __init__(self, hwnd):
         self.hwnd = hwnd
         self._resources = ExitStack()
@@ -79,6 +87,8 @@ class WindowSession:
         self._frame_ready = threading.Event()
         self._closed = False
         self._latest_frame = None
+        self._latest_frame_at = 0.0
+        self._last_image = None
         self._token = None
         try:
             _ensure_process_mta()
@@ -139,6 +149,8 @@ class WindowSession:
             if self._latest_frame is not None:
                 self._latest_frame.close()
                 self._latest_frame = None
+            self._latest_frame_at = 0.0
+            self._last_image = None
             self._frame_ready.clear()
 
     def _drain_pool_locked(self, pool):
@@ -153,6 +165,7 @@ class WindowSession:
             if self._latest_frame is not None:
                 self._latest_frame.close()
             self._latest_frame = newer
+            self._latest_frame_at = time.monotonic()
             updated = True
         return updated
 
@@ -163,14 +176,36 @@ class WindowSession:
             if self._drain_pool_locked(sender):
                 self._frame_ready.set()
 
-    def _take_latest_frame(self):
+    def _take_latest_frame(self, *, min_timestamp=None):
         with self._frame_lock:
             if not self._closed and self.pool is not None:
                 self._drain_pool_locked(self.pool)
+            if self._latest_frame is None:
+                self._frame_ready.clear()
+                return None
+            if min_timestamp is not None and self._latest_frame_at < min_timestamp:
+                self._frame_ready.clear()
+                return None
             frame = self._latest_frame
             self._latest_frame = None
+            self._latest_frame_at = 0.0
             self._frame_ready.clear()
             return frame
+
+    def _can_reuse_last_image(self):
+        if self._last_image is None:
+            return False
+        if hasattr(self._last_image, "shape"):
+            try:
+                l, t, r, b = win32gui.GetClientRect(self.hwnd)
+                cw, ch = r - l, b - t
+            except Exception:
+                return False
+            if cw <= 0 or ch <= 0:
+                return False
+            if (cw, ch) != (self._last_image.shape[1], self._last_image.shape[0]):
+                return False
+        return True
 
     def close(self):
         try:
@@ -183,15 +218,27 @@ class WindowSession:
                 ctypes.windll.combase.RoUninitialize()
 
     def read(self, loop):
-        deadline = time.monotonic() + 0.35
+        request_at = time.monotonic()
+        fresh_cutoff = request_at - self.FRESH_FRAME_MAX_AGE
+        has_fallback = self._last_image is not None
+        wait_timeout = (
+            self.STALE_WAIT_TIMEOUT
+            if (has_fallback or self._latest_frame is not None)
+            else self.INITIAL_WAIT_TIMEOUT
+        )
+        deadline = request_at + wait_timeout
         while True:
-            frame = self._take_latest_frame()
+            frame = self._take_latest_frame(min_timestamp=fresh_cutoff)
             if frame is None:
                 remaining = deadline - time.monotonic()
-                if remaining <= 0:
+                if remaining > 0:
+                    self._frame_ready.wait(timeout=remaining)
+                    continue
+                frame = self._take_latest_frame()
+                if frame is None:
+                    if self._can_reuse_last_image():
+                        return self._last_image.copy() if hasattr(self._last_image, "copy") else self._last_image
                     raise TimeoutError("no new WGC frame")
-                self._frame_ready.wait(timeout=remaining)
-                continue
             try:
                 size = frame.content_size
                 dimensions = size.width, size.height
@@ -199,7 +246,9 @@ class WindowSession:
                     raise ValueError("empty WGC frame")
                 if dimensions == self.size:
                     ys, xs = _client_slice(self.hwnd, dimensions)
-                    return loop.run_until_complete(self._pixels(frame, ys, xs))
+                    image = loop.run_until_complete(self._pixels(frame, ys, xs))
+                    self._last_image = image
+                    return image.copy() if hasattr(image, "copy") else image
             finally:
                 frame.close()
             # A frame which announces a resize may still have the old backing surface.
@@ -207,9 +256,14 @@ class WindowSession:
                 if self._latest_frame is not None:
                     self._latest_frame.close()
                     self._latest_frame = None
+                self._latest_frame_at = 0.0
+                self._last_image = None
                 self._frame_ready.clear()
                 self.pool.recreate(self.device, self.format, 2, size)
                 self.size = dimensions
+            now = time.monotonic()
+            fresh_cutoff = now - self.FRESH_FRAME_MAX_AGE
+            deadline = now + self.INITIAL_WAIT_TIMEOUT
 
     @staticmethod
     async def _pixels(frame, ys, xs):
