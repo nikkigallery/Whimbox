@@ -80,10 +80,12 @@ class JihuaTask(TaskTemplate):
 
     @register_step("选择兑换产物")
     def step4(self):
+        itt.wait_until_stable()
+        if ui_control.verify_page(page_main):
+            raise Exception("未进入素材激化兑换界面")
         if self.target_material not in target_material_list:
             raise Exception(f"不支持兑换激化产物{self.target_material}")
-        itt.wait_until_stable()
-        if not scroll_find_click(AreaJihuaTargetSelect, self.target_material):
+        if not scroll_find_click(AreaJihuaTargetSelect, self.target_material, need_scroll=False):
             raise Exception(f"未找到激化产物{self.target_material}")
         itt.wait_until_stable()
 
