@@ -62,7 +62,7 @@ class WeeklyShopTask(TaskTemplate):
 
         claimed = 0
         # 每次先找当前可见的礼包；找不到时，滚动搜索直到商品列表不再变化。
-        while not self.need_stop() and scroll_find_click(AreaShopItem, "免费", hsv_limit=[(0,0,245),(180,20,255)], scroll_distance=50):
+        while not self.need_stop() and scroll_find_click(AreaShopItem, "免费", hsv_limit=[(0,0,245),(180,20,255)]):
             if not self._confirm_free_gift():
                 return self._fail("未找到免费礼包弹窗中的「确认」按钮")
             if not skip_get_award():

@@ -24,14 +24,14 @@ class WeeklyShopTaskTest(unittest.TestCase):
 
         self.assertEqual([entry for entry in actions.mock_calls if entry[0] in ("find", "skip")], [
             call.find(shop.AreaShopMeauList, "收藏家之函"),
-            call.find(shop.AreaShopItem, "领取"), call.skip(),
+            call.find(shop.AreaShopItem, "领取", need_scroll=False), call.skip(),
             call.find(shop.AreaShopMeauList, "甄选礼包"),
-            call.find(shop.AreaShopItem, "免费"),
+            call.find(shop.AreaShopItem, "免费", hsv_limit=[(0, 0, 245), (180, 20, 255)]),
             call.find(shop.AreaDialog, "确认", need_scroll=False),
             call.find(shop.AreaDialog, "确认", need_scroll=False), call.skip(),
-            call.find(shop.AreaShopItem, "免费"),
+            call.find(shop.AreaShopItem, "免费", hsv_limit=[(0, 0, 245), (180, 20, 255)]),
             call.find(shop.AreaDialog, "确认", need_scroll=False), call.skip(),
-            call.find(shop.AreaShopItem, "免费"),
+            call.find(shop.AreaShopItem, "免费", hsv_limit=[(0, 0, 245), (180, 20, 255)]),
         ])
         self.assertIn("2 个", self.task.task_result.message)
 
