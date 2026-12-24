@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import ctypes
+from ctypes import wintypes
 import string
 from typing import Optional
 
@@ -19,6 +20,9 @@ class WindowsInputManager(InputManager):
     """Injects mouse and keyboard events via win32api."""
 
     WHEEL_DELTA = 120
+    SPI_GETWHEELSCROLLLINES = 0x0068
+    DEFAULT_WHEEL_SCROLL_LINES = 3
+    WHEEL_PAGESCROLL = 0xFFFFFFFF
 
     _BUTTON_DOWN = {
         'left': win32con.MOUSEEVENTF_LEFTDOWN,
@@ -37,8 +41,38 @@ class WindowsInputManager(InputManager):
     def mouse_up(self, button: str, x: Optional[int] = None, y: Optional[int] = None) -> None:
         win32api.mouse_event(self._BUTTON_UP[button], 0, 0, 0, 0)
 
+    def _get_wheel_scroll_lines(self) -> int:
+        lines = wintypes.UINT(0)
+        try:
+            ok = ctypes.windll.user32.SystemParametersInfoW(
+                self.SPI_GETWHEELSCROLLLINES,
+                0,
+                ctypes.byref(lines),
+                0,
+            )
+        except Exception:
+            return self.DEFAULT_WHEEL_SCROLL_LINES
+        if not ok or lines.value == 0:
+            return self.DEFAULT_WHEEL_SCROLL_LINES
+        return int(lines.value)
+
+    def _normalize_wheel_delta(self, distance: int) -> int:
+        if distance == 0:
+            return 0
+        sign = 1 if distance > 0 else -1
+        scroll_lines = self._get_wheel_scroll_lines()
+        if scroll_lines == self.WHEEL_PAGESCROLL:
+            return sign * self.WHEEL_DELTA
+        scaled = round(
+            distance * self.WHEEL_DELTA * self.DEFAULT_WHEEL_SCROLL_LINES / scroll_lines
+        )
+        return sign * max(self.WHEEL_DELTA, abs(scaled))
+
     def mouse_scroll(self, distance: int) -> None:
-        win32api.mouse_event(win32con.MOUSEEVENTF_WHEEL, 0, 0, distance * self.WHEEL_DELTA, 0)
+        wheel_delta = self._normalize_wheel_delta(distance)
+        if wheel_delta == 0:
+            return
+        win32api.mouse_event(win32con.MOUSEEVENTF_WHEEL, 0, 0, wheel_delta, 0)
 
     def mouse_move_relative(self, dx: int, dy: int) -> None:
         win32api.mouse_event(win32con.MOUSEEVENTF_MOVE, dx, dy)
