@@ -34,6 +34,7 @@ from whimbox.action.sylvan_glow import SylvanGlowTask
 DEFAULT_STEP_CONFIG = [
     ("step_weekly_shop", "step_weekly_shop", "领取商城奖励"),
     ("step_dig", "step_dig", "美鸭梨挖掘"),
+    ("step_mail", "step_mail", "领取邮件奖励"),
     ("step_home_task", "step_home_task", "家园日常"),
     ("step_energy_allocation", "step_energy_allocation", "体力分配与朝夕心愿"),
     ("step_xinghai_run", "step4", "星光结晶收集"),
@@ -172,6 +173,9 @@ class AllInOneTask(TaskTemplate):
         if self.default_step_enabled.get("step_dig", True):
             step_order.append("step_dig")
 
+        if self.default_step_enabled.get("step_mail", True):
+            step_order.append("step_mail")
+
         if self.persistent_abilities:
             step_order.append("step_enable_persistent_abilities")
 
@@ -180,7 +184,7 @@ class AllInOneTask(TaskTemplate):
 
         step_order.extend(
             step_name for key, step_name, _ in DEFAULT_STEP_CONFIG
-            if key not in ("step_weekly_shop", "step_dig", "step_home_task")
+            if key not in ("step_weekly_shop", "step_dig", "step_mail", "step_home_task")
             and self.default_step_enabled.get(key, True)
         )
 
@@ -492,6 +496,12 @@ class AllInOneTask(TaskTemplate):
         dig_task = daily_task.DigTaskV2(session_id=self.session_id)
         task_result = dig_task.task_run()
         self._set_default_step_result("step_dig", task_result)
+
+    @register_step("领取邮件奖励")
+    def step_mail(self):
+        mail_task = daily_task.MailTask(session_id=self.session_id)
+        task_result = mail_task.task_run()
+        self._set_default_step_result("step_mail", task_result)
 
     @register_step("自动打开常驻能力")
     def step_enable_persistent_abilities(self):

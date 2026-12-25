@@ -12,6 +12,7 @@ page_chat = UIPage(check_icon=IconPageChatFeature)
 page_bigmap = UIPage(check_icon=IconUIBigmap)
 page_bigmap.add_check_icon(IconUIBigmapJoystick)
 page_esc = TitlePage("美鸭梨")
+page_mail = UIPage(check_icon=TextMailTitle)
 page_daily_task = TitlePage("奇想日历")
 page_zxxy = UIPage(check_icon=IconZxxyFeature)
 page_xhsg = UIPage(check_icon=IconXhsgFeature)
@@ -42,6 +43,7 @@ ui_page_dict = {
     "朝夕心愿": page_zxxy,
     "星海拾光": page_xhsg,
     "美鸭梨": page_esc,
+    "邮件": page_mail,
     "拍照": page_photo,
     "幻境挑战": page_huanjing,
     "素材激化幻境": page_huanjing_jihua,
@@ -74,6 +76,8 @@ page_main.link(keybind.ref("KEYBIND_SHOP"), page_shop)
 page_chat.link(ButtonPageChatClose, page_main)
 page_bigmap.link(keybind.ref("KEYBIND_MAP"), page_main)
 page_esc.link('esc', page_main)
+page_esc.link(ButtonMail, page_mail)
+page_mail.link('esc', page_esc)
 
 page_daily_task.link('esc', page_main)
 page_daily_task.link(ButtonHuanjingGo, page_huanjing)

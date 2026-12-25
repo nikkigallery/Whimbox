@@ -5,6 +5,7 @@ from .bless_task import BlessTask
 from .monster_task import MonsterTask
 from .all_in_one_task import AllInOneTask
 from .monthly_pass_task import MonthlyPassTask
+from .mail_task import MailTask
 from .weekly_realm_task import WeeklyRealmTask
 from .xinghai_task import XinghaiTask
 from .check_energy_task import CheckEnergyTask

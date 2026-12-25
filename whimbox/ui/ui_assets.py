@@ -17,6 +17,14 @@ IconDungeonFeature = ImgIcon(print_log=LOG_ALL, threshold=0.90, hsv_limit=([80,4
 ButtonDungeonQuitOK = Button(print_log=LOG_ALL, anchor=ANCHOR_CENTER)
 AreaUITime = Area(anchor=ANCHOR_TOP_LEFT)
 AreaEscEntrances = Area(anchor=ANCHOR_LEFT_CENTER)
+# 邮件
+ButtonMail = Button(print_log=LOG_WHEN_TRUE, threshold=0.85, gray_limit=(175, 255), anchor=ANCHOR_BOTTOM_LEFT)
+AreaMailTitle = Area(bounds=(95, 20, 195, 77), anchor=ANCHOR_TOP_LEFT)
+TextMailTitle = Text("邮件", cap_area=AreaMailTitle)
+AreaMailEmpty = Area(bounds=(135, 620, 570, 740), anchor=ANCHOR_LEFT_CENTER)
+TextMailEmpty = Text("暂无新邮件", cap_area=AreaMailEmpty)
+AreaMailClaimAll = Area(bounds=(405, 975, 700, 1065), anchor=ANCHOR_BOTTOM_LEFT)
+AreaMailClaimFill = Area(bounds=(450, 1005, 642, 1043), anchor=ANCHOR_BOTTOM_LEFT)
 # 抽卡特征
 IconGachaFeature = ImgIcon(print_log=LOG_NONE, threshold=0.99, anchor=ANCHOR_TOP_RIGHT)
 # 登录流程特征
