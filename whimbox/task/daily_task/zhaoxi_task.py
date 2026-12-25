@@ -361,13 +361,10 @@ class ZhaoxiTask(TaskTemplate):
     
 
 if __name__ == "__main__":
-    zhaoxi_task = ZhaoxiTask(session_id="debug", energy_allocation_mode=True)
+    # zhaoxi_task = ZhaoxiTask(session_id="debug", energy_allocation_mode=True)
     # zhaoxi_task.task_run()
     # print(zhaoxi_task.task_result)
-    zhaoxi_task.step1()
-    zhaoxi_task.step2()
+    # zhaoxi_task.step1()
+    # zhaoxi_task.step2()
     
-    # realm = 'monster'
-    # levels = energy_options()[realm][::-1]
-    # daily_task.MonsterTask(session_id="debug", level_name=levels[0], count=1,
-    #                     fallback_levels=levels[1:]).task_run()
+    print(get_daily_score(AreaZxxyScore))

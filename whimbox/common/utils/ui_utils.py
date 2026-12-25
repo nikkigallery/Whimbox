@@ -4,12 +4,14 @@ from whimbox.ui.template.img_manager import GameImg, ImgIcon
 from whimbox.ui.template.button_manager import Button
 from whimbox.ui.template.text_manager import Text
 from whimbox.ui.template.posi_manager import Area
-from whimbox.interaction.interaction_core import itt
+from whimbox.interaction.interaction_core import itt, ocr
+from whimbox.common.utils.asset_utils import AnchorPosi
 from whimbox.common.utils.img_utils import *
 from whimbox.common.utils.posi_utils import *
 from whimbox.ui.ui_assets import *
 from whimbox.common.keybind import keybind
 from whimbox.common.cvars import get_current_stop_flag
+import re
 import time
 from whimbox.common.logger import logger
 
@@ -387,19 +389,156 @@ def skip_get_award():
         return False
         
 
-def get_daily_score(area:Area):
-    try:
-        score_str = itt.ocr_single_line(area, hsv_limit=([0, 0, 250], [180, 5, 255]))
-        if score_str == '':
-            return 500
-        score_str = score_str.split('/')[0]
-        score = int(score_str.strip())
-        if score % 100 != 0:
-            raise Exception(f"分数识别异常:{score_str}")
-        else:
-            return score
-    except:
-        raise Exception(f"分数识别异常:{score_str}")
+_DAILY_SCORE_RE = re.compile(r"^[1-5]00$")
+_DAILY_TRACK_SLOTS = 5
+_DAILY_SLOT_GOLD_PX = 270
+
+
+def _locate_score_pointer_y(pointer_col: np.ndarray):
+    """定位分数右侧金白四角星指针的 Y 坐标，仅当唯一命中时返回。"""
+    if pointer_col is None or pointer_col.size == 0:
+        return None
+    hsv = cv2.cvtColor(pointer_col, cv2.COLOR_BGR2HSV)
+    gold_mask = cv2.inRange(hsv, (8, 35, 150), (38, 255, 255))
+    core_mask = cv2.inRange(hsv, (0, 0, 220), (180, 60, 255))
+    combined = cv2.bitwise_or(gold_mask, core_mask)
+    count, _labels, stats, centroids = cv2.connectedComponentsWithStats(combined)
+    candidates = []
+    for index in range(1, count):
+        bx, by, bw, bh, area = stats[index]
+        if area < 135 or not (18 <= bw <= 48 and 18 <= bh <= 78):
+            continue
+        gold_px = int((gold_mask[by:by + bh, bx:bx + bw] > 0).sum())
+        core_px = int((core_mask[by:by + bh, bx:bx + bw] > 0).sum())
+        if gold_px >= 68 and core_px >= 68:
+            candidates.append(round(float(centroids[index][1])))
+    return candidates[0] if len(candidates) == 1 else None
+
+
+def _active_milestone_y(track_col: np.ndarray):
+    """返回右侧 5 槽位中最高一个亮金圆的中心 Y 坐标。"""
+    if track_col is None or track_col.size == 0:
+        return None
+    rh = track_col.shape[0]
+    hsv = cv2.cvtColor(track_col, cv2.COLOR_BGR2HSV)
+    gold_mask = cv2.inRange(hsv, (10, 40, 130), (35, 255, 255))
+    slot_h = rh // _DAILY_TRACK_SLOTS
+    for slot in range(_DAILY_TRACK_SLOTS):
+        y0 = slot * slot_h
+        y1 = rh if slot == _DAILY_TRACK_SLOTS - 1 else (slot + 1) * slot_h
+        ys = np.nonzero(gold_mask[y0:y1, :])[0]
+        if len(ys) >= _DAILY_SLOT_GOLD_PX:
+            return y0 + round(float(ys.mean()))
+    return None
+
+
+def _reward_track_unlit(track_col: np.ndarray) -> bool:
+    """确认右侧 5 个奖励圆均未出现金色激活状态。"""
+    if track_col is None or track_col.size == 0:
+        return False
+    hsv = cv2.cvtColor(track_col, cv2.COLOR_BGR2HSV)
+    gold_px = int((cv2.inRange(hsv, (10, 40, 130), (35, 255, 255)) > 0).sum())
+    return gold_px < _DAILY_SLOT_GOLD_PX
+
+
+def _prepare_score_glyph_image(crop: np.ndarray):
+    """宽松白字掩码 + 连通域去噪，供纯识别模式 OCR 使用。"""
+    if crop is None or crop.size == 0:
+        return None
+    mask = cv2.inRange(cv2.cvtColor(crop, cv2.COLOR_BGR2HSV), (0, 0, 210), (180, 60, 255))
+    count, labels, stats, _ = cv2.connectedComponentsWithStats(mask)
+    cleaned = np.zeros_like(mask)
+    min_h = max(8, crop.shape[0] * 0.4)
+    for index in range(1, count):
+        _x, _y, _w, h, area = stats[index]
+        if h >= min_h and area >= 9:
+            cleaned[labels == index] = 255
+    x, y, w, h = cv2.boundingRect(cleaned)
+    if not w or not h:
+        return None
+    line = cv2.resize(cleaned[y:y + h, x:x + w], None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+    line = cv2.copyMakeBorder(line, 9, 9, 9, 9, cv2.BORDER_CONSTANT, value=0)
+    return cv2.cvtColor(line, cv2.COLOR_GRAY2BGR)
+
+
+def _read_score_digits_at(score_col: np.ndarray, anchor_y: int, ocr_engine):
+    h = score_col.shape[0]
+    y0 = max(0, anchor_y - 21)
+    y1 = min(h, anchor_y + 21)
+    crop = score_col[y0:y1, :]
+    if crop.size == 0:
+        return None
+    for frame in (_prepare_score_glyph_image(crop), crop):
+        if frame is None or frame.size == 0:
+            continue
+        text = ocr_engine.get_all_texts(
+            frame,
+            mode=1,
+            use_det=False,
+            use_cls=False,
+            use_rec=True,
+        )
+        clean = str(text or "").strip()
+        if _DAILY_SCORE_RE.fullmatch(clean):
+            return int(clean)
+    return None
+
+
+def _extract_daily_score_from_band(band: np.ndarray, ocr_engine):
+    if band is None or band.size == 0 or band.shape[1] < 140:
+        return None
+    score_col = band[:, :92]
+    pointer_col = band[:, 88:133]
+    track_col = band[:, 133:]
+
+    pointer_y = _locate_score_pointer_y(pointer_col)
+    if pointer_y is not None:
+        value = _read_score_digits_at(score_col, pointer_y, ocr_engine)
+        if value is not None:
+            return value
+
+    track_y = _active_milestone_y(track_col)
+    if track_y is not None and (pointer_y is None or abs(track_y - pointer_y) > 12):
+        value = _read_score_digits_at(score_col, track_y, ocr_engine)
+        if value is not None:
+            return value
+
+    col_texts = ocr_engine.get_all_texts(add_padding(score_col, 30), mode=0)
+    matches = sorted({
+        int(str(item or "").strip())
+        for item in (col_texts or [])
+        if _DAILY_SCORE_RE.fullmatch(str(item or "").strip())
+    })
+    if len(matches) == 1:
+        return matches[0]
+
+    if _reward_track_unlit(track_col):
+        return 0
+    return None
+
+
+def get_daily_score(area: Area):
+    pos = area.position
+    band_posi = AnchorPosi(
+        max(0, pos.x1 - 18),
+        max(0, pos.y1 - 22),
+        min(1920, pos.x2 + 129),
+        min(1080, pos.y2 + 15),
+        anchor=pos.anchor,
+    )
+    stop_flag = get_current_stop_flag()
+    previous = None
+    for attempt in range(5):
+        if stop_flag.is_set():
+            break
+        band = itt.capture(anchor_posi=band_posi)
+        value = _extract_daily_score_from_band(band, ocr)
+        if value is not None and previous == value:
+            return value
+        previous = value
+        if attempt < 4:
+            time.sleep(0.3)
+    raise Exception("分数识别异常")
 
 def get_daily_reward(area:Area):
     cap = itt.capture(area.position)
