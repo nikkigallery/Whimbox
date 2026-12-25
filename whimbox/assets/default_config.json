@@ -148,6 +148,10 @@
             "value": "true",
             "description": "领取邮件"
         },
+        "step_redeem_codes": {
+            "value": "true",
+            "description": "领取兑换码"
+        },
         "step_home_task": {
             "value": "true",
             "description": "家园日常，钓星+点赞+收集星实"

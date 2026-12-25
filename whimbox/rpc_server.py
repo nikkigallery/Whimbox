@@ -18,6 +18,7 @@ from whimbox.rpc_method_groups import (
     handle_background_method,
     handle_config_method,
     handle_map_mask_method,
+    handle_redeem_codes_method,
     handle_script_method,
 )
 from whimbox.session_manager import session_manager
@@ -730,6 +731,9 @@ async def _dispatch(method: str, params: Dict[str, Any]) -> Any:
     result = handle_map_mask_method(method, params)
     if result is not UNHANDLED:
         return result
+
+    if method.startswith("redeem_codes."):
+        return await asyncio.to_thread(handle_redeem_codes_method, method, params)
 
     raise NotImplementedError(f"method not found: {method}")
 

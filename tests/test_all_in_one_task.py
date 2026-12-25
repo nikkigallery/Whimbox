@@ -46,6 +46,7 @@ class AllInOneTaskWeeklyShopTest(unittest.TestCase):
             dig_index = self.task.step_order.index("step_dig")
             self.assertEqual(self.task.step_order[dig_index - 1], "step_weekly_shop")
             self.assertEqual(self.task.step_order[dig_index + 1], "step_mail")
+            self.assertEqual(self.task.step_order[dig_index + 2], "step_redeem_codes")
 
     def test_shop_runs_on_monday_and_records_result(self):
         with (patch.object(dragon, "date") as clock,

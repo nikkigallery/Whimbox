@@ -33,6 +33,19 @@ def _database():
                    status TEXT NOT NULL,
                    message TEXT NOT NULL DEFAULT '',
                    finished_at TEXT NOT NULL)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS redeem_codes(
+                   account TEXT NOT NULL,
+                   code TEXT NOT NULL,
+                   status TEXT NOT NULL,
+                   detail TEXT NOT NULL DEFAULT '',
+                   updated_at TEXT NOT NULL,
+                   PRIMARY KEY(account, code))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS redeem_wiki_cache(
+                   region TEXT PRIMARY KEY,
+                   day TEXT NOT NULL,
+                   entries TEXT NOT NULL,
+                   expired TEXT NOT NULL,
+                   updated_at TEXT NOT NULL)""")
         if db.execute("PRAGMA user_version").fetchone()[0] == 0:
             _repair_ocr_uid_suffixes(db)
             db.execute("PRAGMA user_version = 1")
@@ -132,6 +145,155 @@ def record_path_run(path_name, status, message=""):
         db.execute(
             "INSERT INTO path_runs(day, path_name, status, message, finished_at) VALUES (?,?,?,?,?)",
             (today, clean_name, clean_status, clean_message, finished_at),
+        )
+    return True
+
+
+def detect_account_region(uid=None):
+    """根据看板已记录的角色信息区分国服(cn)与国际服(oversea)。"""
+    clean_uid = str(uid or "").strip()
+    if clean_uid.startswith("oversea:"):
+        return "oversea"
+    with _database() as db:
+        rows = [r[0] for r in db.execute("SELECT uid FROM roles").fetchall() if r and r[0]]
+    if clean_uid:
+        if f"oversea:{clean_uid}" in rows:
+            return "oversea"
+        if clean_uid in rows:
+            return "cn"
+    if rows:
+        has_oversea = any(r.startswith("oversea:") for r in rows)
+        has_cn = any(not r.startswith("oversea:") for r in rows)
+        if has_oversea and not has_cn:
+            return "oversea"
+        if has_cn:
+            return "cn"
+    from whimbox.config.config import global_config
+    region = str(global_config.get("MapMask", "pearpal_region", "cn") or "cn").strip().lower()
+    return "oversea" if region == "oversea" else "cn"
+
+
+def get_redeemed_codes(account):
+    clean_account = str(account or "").strip()
+    if not clean_account:
+        return {}
+    with _database() as db:
+        rows = db.execute(
+            "SELECT code, status FROM redeem_codes WHERE account=?",
+            (clean_account,),
+        ).fetchall()
+    return {str(code).lower(): str(status) for code, status in rows}
+
+
+def record_redeem_code(account, code, status, detail=""):
+    clean_account = str(account or "").strip()
+    clean_code = str(code or "").strip().lower()
+    if not clean_account or not clean_code:
+        return False
+    updated_at = datetime.now().astimezone().isoformat(timespec="seconds")
+    clean_detail = str(detail or "").strip()[:200]
+    with _database() as db:
+        db.execute(
+            "INSERT OR REPLACE INTO redeem_codes(account, code, status, detail, updated_at) VALUES (?,?,?,?,?)",
+            (clean_account, clean_code, str(status), clean_detail, updated_at),
+        )
+    return True
+
+
+def list_redeem_accounts():
+    accounts = []
+    seen = set()
+    with _database() as db:
+        role_rows = db.execute("SELECT uid, snapshot FROM roles ORDER BY uid").fetchall()
+        code_rows = db.execute("SELECT DISTINCT account FROM redeem_codes ORDER BY account").fetchall()
+
+    for raw_uid, raw_snapshot in role_rows:
+        uid_key = str(raw_uid or "").strip()
+        if not uid_key:
+            continue
+        region = "oversea" if uid_key.startswith("oversea:") else "cn"
+        account = uid_key.split("oversea:", 1)[1] if region == "oversea" else uid_key
+        if not account or account in seen:
+            continue
+        seen.add(account)
+        name = ""
+        try:
+            snap = json.loads(raw_snapshot or "{}")
+            name = str(snap.get("name") or "").strip()
+        except Exception:
+            name = ""
+        label = f"{name} ({account})" if name else account
+        accounts.append({"account": account, "label": label, "region": region})
+
+    for (raw_acc,) in code_rows:
+        account = str(raw_acc or "").strip()
+        if not account or account in seen:
+            continue
+        seen.add(account)
+        accounts.append({
+            "account": account,
+            "label": "默认账号" if account == "local:default" else account,
+            "region": detect_account_region(account),
+        })
+
+    if not accounts:
+        accounts.append({
+            "account": "local:default",
+            "label": "默认账号",
+            "region": detect_account_region(),
+        })
+    return accounts
+
+
+def set_redeem_code_claimed(account, code, claimed: bool):
+    clean_account = str(account or "").strip()
+    clean_code = str(code or "").strip().lower()
+    if not clean_account or not clean_code:
+        return False
+    if claimed:
+        return record_redeem_code(clean_account, clean_code, "redeemed", detail="手动标记已领取")
+    with _database() as db:
+        db.execute(
+            "DELETE FROM redeem_codes WHERE account=? AND code=?",
+            (clean_account, clean_code),
+        )
+    return True
+
+
+def get_redeem_wiki_cache(region, day=None):
+    clean_region = "oversea" if str(region or "").strip().lower() == "oversea" else "cn"
+    target_day = str(day or date.today().isoformat())
+    with _database() as db:
+        row = db.execute(
+            "SELECT day, entries, expired FROM redeem_wiki_cache WHERE region=?",
+            (clean_region,),
+        ).fetchone()
+    if not row or row[0] != target_day:
+        return None
+    try:
+        entries = json.loads(row[1] or "[]")
+        expired = set(json.loads(row[2] or "[]"))
+        if isinstance(entries, list):
+            return entries, expired
+    except Exception:
+        return None
+    return None
+
+
+def save_redeem_wiki_cache(region, entries, expired, day=None):
+    clean_region = "oversea" if str(region or "").strip().lower() == "oversea" else "cn"
+    target_day = str(day or date.today().isoformat())
+    updated_at = datetime.now().astimezone().isoformat(timespec="seconds")
+    with _database() as db:
+        db.execute(
+            "INSERT OR REPLACE INTO redeem_wiki_cache(region, day, entries, expired, updated_at) VALUES (?,?,?,?,?)",
+            (
+                clean_region,
+                target_day,
+                json.dumps(list(entries), ensure_ascii=False),
+                json.dumps(sorted(set(expired)), ensure_ascii=False),
+                updated_at,
+            ),
         )
     return True
 

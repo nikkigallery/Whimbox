@@ -7,7 +7,10 @@
   "entry": "main.py",
   "api_version": "1.0",
   "min_core_version": "0.0.0",
-  "permissions": ["screen", "input"],
+  "permissions": [
+    "screen",
+    "input"
+  ],
   "tools": [
     {
       "id": "nikki.jihua",
@@ -16,18 +19,29 @@
       "input_schema": {
         "type": "object",
         "properties": {
-          "target_material": { 
+          "target_material": {
             "type": "string",
             "description": "可选。不传时会使用一条龙配置中的设置"
           },
-          "cost_material": { 
+          "cost_material": {
             "type": "string",
             "description": "可选。不传时会使用一条龙配置中的设置"
           }
         },
         "required": []
       },
-      "output_schema": { "type": "object", "properties": { "status": { "type": "string" }, "message": { "type": "string" }, "data": {} } }
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {}
+        }
+      }
     },
     {
       "id": "nikki.bless",
@@ -35,10 +49,25 @@
       "description": "消耗活跃能量，获取祝福闪光",
       "input_schema": {
         "type": "object",
-        "properties": { "level_name": { "type": "string" } },
+        "properties": {
+          "level_name": {
+            "type": "string"
+          }
+        },
         "required": []
       },
-      "output_schema": { "type": "object", "properties": { "status": { "type": "string" }, "message": { "type": "string" }, "data": {} } }
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {}
+        }
+      }
     },
     {
       "id": "nikki.monster",
@@ -46,24 +75,69 @@
       "description": "消耗活跃能量，挑战魔物试炼幻境",
       "input_schema": {
         "type": "object",
-        "properties": { "level_name": { "type": "string" } },
+        "properties": {
+          "level_name": {
+            "type": "string"
+          }
+        },
         "required": []
       },
-      "output_schema": { "type": "object", "properties": { "status": { "type": "string" }, "message": { "type": "string" }, "data": {} } }
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {}
+        }
+      }
     },
     {
       "id": "nikki.dig",
       "name": "美鸭梨挖掘",
       "description": "美鸭梨挖掘，只有当明确说明“挖掘”或“美鸭梨挖掘”时才能调用这个工具",
-      "input_schema": { "type": "object", "properties": {}, "required": [] },
-      "output_schema": { "type": "object", "properties": { "status": { "type": "string" }, "message": { "type": "string" }, "data": {} } }
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {}
+        }
+      }
     },
     {
       "id": "nikki.zhaoxi",
       "name": "完成朝夕心愿（大世界日常任务）",
       "description": "完成朝夕心愿（大世界日常任务）",
-      "input_schema": { "type": "object", "properties": {}, "required": [] },
-      "output_schema": { "type": "object", "properties": { "status": { "type": "string" }, "message": { "type": "string" }, "data": {} } }
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {}
+        }
+      }
     },
     {
       "id": "nikki.search_path",
@@ -74,25 +148,44 @@
       "input_schema": {
         "type": "object",
         "properties": {
-          "name": { "type": "string", "description": "路线名或宏名关键词，支持模糊匹配" },
-          "target": { "type": "string", "description": "目标素材名，支持模糊匹配，仅用于搜索路线" }
+          "name": {
+            "type": "string",
+            "description": "路线名或宏名关键词，支持模糊匹配"
+          },
+          "target": {
+            "type": "string",
+            "description": "目标素材名，支持模糊匹配，仅用于搜索路线"
+          }
         },
         "required": []
       },
       "output_schema": {
         "type": "object",
         "properties": {
-          "status": { "type": "string" },
-          "message": { "type": "string" },
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
           "items": {
             "type": "array",
             "items": {
               "type": "object",
               "properties": {
-                "item_type": { "type": "string", "description": "候选类型：path、macro、music" },
-                "path_name": { "type": "string" },
-                "macro_name": { "type": "string" },
-                "type": { "type": "string" }
+                "item_type": {
+                  "type": "string",
+                  "description": "候选类型：path、macro、music"
+                },
+                "path_name": {
+                  "type": "string"
+                },
+                "macro_name": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                }
               }
             }
           }
@@ -106,25 +199,71 @@
       "input_schema": {
         "type": "object",
         "properties": {
-          "path_name": { "type": "string", "description": "路线名" }
+          "path_name": {
+            "type": "string",
+            "description": "路线名"
+          }
         },
-        "required": ["path_name"]
+        "required": [
+          "path_name"
+        ]
       },
-      "output_schema": { "type": "object", "properties": { "status": { "type": "string" }, "message": { "type": "string" }, "data": {} } }
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {}
+        }
+      }
     },
     {
       "id": "nikki.record_path",
       "name": "录制跑图路线",
       "description": "录制跑图路线",
-      "input_schema": { "type": "object", "properties": {}, "required": [] },
-      "output_schema": { "type": "object", "properties": { "status": { "type": "string" }, "message": { "type": "string" }, "data": {} } }
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {}
+        }
+      }
     },
     {
       "id": "nikki.record_macro",
       "name": "录制宏",
       "description": "录制键鼠宏",
-      "input_schema": { "type": "object", "properties": {}, "required": [] },
-      "output_schema": { "type": "object", "properties": { "status": { "type": "string" }, "message": { "type": "string" }, "data": {} } }
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {}
+        }
+      }
     },
     {
       "id": "nikki.run_macro",
@@ -132,10 +271,28 @@
       "description": "运行指定的宏",
       "input_schema": {
         "type": "object",
-        "properties": { "macro_name": { "type": "string", "description": "宏名称" } },
-        "required": ["macro_name"]
+        "properties": {
+          "macro_name": {
+            "type": "string",
+            "description": "宏名称"
+          }
+        },
+        "required": [
+          "macro_name"
+        ]
       },
-      "output_schema": { "type": "object", "properties": { "status": { "type": "string" }, "message": { "type": "string" }, "data": {} } }
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {}
+        }
+      }
     },
     {
       "id": "nikki.play_music",
@@ -143,10 +300,28 @@
       "description": "演奏指定的乐谱",
       "input_schema": {
         "type": "object",
-        "properties": { "macro_name": { "type": "string", "description": "乐谱名称" } },
-        "required": ["macro_name"]
+        "properties": {
+          "macro_name": {
+            "type": "string",
+            "description": "乐谱名称"
+          }
+        },
+        "required": [
+          "macro_name"
+        ]
       },
-      "output_schema": { "type": "object", "properties": { "status": { "type": "string" }, "message": { "type": "string" }, "data": {} } }
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {}
+        }
+      }
     },
     {
       "id": "nikki.open_path_folder",
@@ -154,36 +329,115 @@
       "description": "打开存放脚本的文件夹",
       "permissions": [],
       "ui_behavior": "silent",
-      "input_schema": { "type": "object", "properties": {}, "required": [] },
-      "output_schema": { "type": "object", "properties": { "status": { "type": "string" }, "message": { "type": "string" } } }
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      }
     },
     {
       "id": "nikki.daily_photo",
       "name": "简单拍照",
       "description": "简单拍照，用于完成每日任务",
-      "input_schema": { "type": "object", "properties": {}, "required": [] },
-      "output_schema": { "type": "object", "properties": { "status": { "type": "string" }, "message": { "type": "string" }, "data": {} } }
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {}
+        }
+      }
     },
     {
       "id": "nikki.all_in_one",
       "name": "一条龙",
       "description": "一条龙，一次性完成所有任务",
-      "input_schema": { "type": "object", "properties": {}, "required": [] },
-      "output_schema": { "type": "object", "properties": { "status": { "type": "string" }, "message": { "type": "string" }, "data": {} } }
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {}
+        }
+      }
     },
     {
       "id": "nikki.custom_flow",
       "name": "自定义流程",
       "description": "按用户配置的顺序执行跑图脚本和宏脚本",
-      "input_schema": { "type": "object", "properties": { "flow_id": { "type": "string", "description": "要执行的流程方案 ID；不传则执行当前选择的方案" } }, "required": [] },
-      "output_schema": { "type": "object", "properties": { "status": { "type": "string" }, "message": { "type": "string" }, "data": {} } }
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "flow_id": {
+            "type": "string",
+            "description": "要执行的流程方案 ID；不传则执行当前选择的方案"
+          }
+        },
+        "required": []
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {}
+        }
+      }
     },
     {
       "id": "nikki.start_game",
       "name": "打开游戏",
       "description": "自动帮用户打开游戏",
-      "input_schema": { "type": "object", "properties": {}, "required": [] },
-      "output_schema": { "type": "object", "properties": { "status": { "type": "string" }, "message": { "type": "string" }, "data": {} } }
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {}
+        }
+      }
     },
     {
       "id": "nikki.goto_ui",
@@ -191,45 +445,170 @@
       "description": "前往游戏的指定界面",
       "input_schema": {
         "type": "object",
-        "properties": { "page_name": { "type": "string", "description": "界面名称，只支持输入：主界面，地图，美鸭梨，活动大厅，换装" } },
-        "required": ["page_name"]
+        "properties": {
+          "page_name": {
+            "type": "string",
+            "description": "界面名称，只支持输入：主界面，地图，美鸭梨，活动大厅，换装"
+          }
+        },
+        "required": [
+          "page_name"
+        ]
       },
-      "output_schema": { "type": "object", "properties": { "status": { "type": "string" }, "message": { "type": "string" }, "data": {} } }
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {}
+        }
+      }
     },
     {
       "id": "nikki.monthly_pass",
       "name": "临取奇迹之旅（大月卡）奖励",
       "description": "领取奇迹之旅（大月卡）奖励",
-      "input_schema": { "type": "object", "properties": {}, "required": [] },
-      "output_schema": { "type": "object", "properties": { "status": { "type": "string" }, "message": { "type": "string" }, "data": {} } }
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {}
+        }
+      }
     },
     {
       "id": "nikki.weekly_realm",
       "name": "完成周本",
       "description": "完成每周幻境（周本/心之突破幻境）",
-      "input_schema": { "type": "object", "properties": {}, "required": [] },
-      "output_schema": { "type": "object", "properties": { "status": { "type": "string" }, "message": { "type": "string" }, "data": {} } }
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {}
+        }
+      }
     },
     {
       "id": "nikki.xinghai",
       "name": "完成星海拾光（星海日常任务）",
       "description": "完成星海拾光（星海日常任务）",
-      "input_schema": { "type": "object", "properties": {}, "required": [] },
-      "output_schema": { "type": "object", "properties": { "status": { "type": "string" }, "message": { "type": "string" }, "data": {} } }
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {}
+        }
+      }
     },
     {
       "id": "nikki.mira_crown",
       "name": "完成奇迹之冠",
       "description": "完成奇迹之冠搭配赛，奇迹之冠巅峰赛",
-      "input_schema": { "type": "object", "properties": {}, "required": [] },
-      "output_schema": { "type": "object", "properties": { "status": { "type": "string" }, "message": { "type": "string" }, "data": {} } }
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {}
+        }
+      }
     },
     {
       "id": "nikki.xinghai_run",
       "name": "收集星光结晶",
       "description": "收集星光结晶",
-      "input_schema": { "type": "object", "properties": {}, "required": [] },
-      "output_schema": { "type": "object", "properties": { "status": { "type": "string" }, "message": { "type": "string" }, "data": {} } }
+      "input_schema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {}
+        }
+      }
+    },
+    {
+      "id": "nikki.redeem_codes",
+      "name": "领取兑换码",
+      "description": "自动同步并领取有效兑换码奖励",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "type": "string"
+          },
+          "region": {
+            "type": "string"
+          },
+          "extra_codes": {
+            "type": "string"
+          }
+        },
+        "required": []
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "data": {}
+        }
+      }
     }
   ]
 }

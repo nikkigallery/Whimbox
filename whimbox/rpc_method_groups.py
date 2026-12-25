@@ -399,6 +399,36 @@ def handle_map_mask_method(method: str, params: Dict[str, Any]) -> Any:
     return UNHANDLED
 
 
+def handle_redeem_codes_method(method: str, params: Dict[str, Any]) -> Any:
+    if method == "redeem_codes.list":
+        from whimbox.task.daily_task.redeem_codes_task import list_redeem_codes_view
+
+        return list_redeem_codes_view(
+            region=_parse_optional_string(params.get("region")) or "auto",
+            account=_parse_optional_string(params.get("account")) or "",
+            refresh=_coerce_bool(params.get("refresh", False)),
+        )
+
+    if method == "redeem_codes.set_claimed":
+        from whimbox.dashboard import set_redeem_code_claimed
+
+        account = _parse_optional_string(params.get("account"))
+        code = _parse_optional_string(params.get("code"))
+        if not account or not code:
+            raise ValueError("account and code are required")
+        claimed = _coerce_bool(params.get("claimed", True))
+        ok = set_redeem_code_claimed(account, code, claimed)
+        return {
+            "ok": ok,
+            "account": account,
+            "code": code,
+            "claimed": claimed,
+            "status": "redeemed" if claimed else "pending",
+        }
+
+    return UNHANDLED
+
+
 def _parse_map_mask_viewport(value: Any):
     if value is None:
         return None

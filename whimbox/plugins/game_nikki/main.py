@@ -19,6 +19,7 @@ from whimbox.task.daily_task import (
     ZhaoxiTask,
     AllInOneTask,
     MonthlyPassTask,
+    RedeemCodesTask,
     WeeklyRealmTask,
     XinghaiTask,
 )
@@ -366,6 +367,11 @@ def run_xinghai_run(session_id: str, input: Dict[str, Any], context: Dict[str, A
     return TaskAdapter.run(XinghaiRunTask, session_id, input, context)
 
 
+@_with_automation_check
+def run_redeem_codes(session_id: str, input: Dict[str, Any], context: Dict[str, Any]) -> Dict[str, Any]:
+    return TaskAdapter.run(RedeemCodesTask, session_id, input, context)
+
+
 TOOL_FUNCS = {
     "nikki.jihua": run_jihua,
     "nikki.bless": run_bless,
@@ -389,4 +395,5 @@ TOOL_FUNCS = {
     "nikki.xinghai": run_xinghai,
     "nikki.mira_crown": run_mira_crown,
     "nikki.xinghai_run": run_xinghai_run,
+    "nikki.redeem_codes": run_redeem_codes,
 }

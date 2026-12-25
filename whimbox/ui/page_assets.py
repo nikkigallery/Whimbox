@@ -77,6 +77,7 @@ page_chat.link(ButtonPageChatClose, page_main)
 page_bigmap.link(keybind.ref("KEYBIND_MAP"), page_main)
 page_esc.link('esc', page_main)
 page_esc.link(ButtonMail, page_mail)
+page_esc.link(ButtonSetting, page_setting)
 page_mail.link('esc', page_esc)
 
 page_daily_task.link('esc', page_main)
