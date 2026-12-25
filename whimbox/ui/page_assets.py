@@ -28,6 +28,7 @@ page_huanjing_bless = TitlePage("祝福闪光幻境")
 page_huanjing_monster = TitlePage("魔物试炼幻境")
 page_huanjing_weekly = TitlePage("心之突破幻境")
 page_monthly_pass = TitlePage("奇迹之旅")
+page_paradise = TitlePage("乐园构想")
 page_event = TitlePage("活动大厅")
 page_setting = TitlePage("设置")
 page_play_music = TitlePage("演奏")
@@ -48,6 +49,7 @@ ui_page_dict = {
     "魔物试炼幻境": page_huanjing_monster,
     "心之突破幻境": page_huanjing_weekly,
     "奇迹之旅": page_monthly_pass,
+    "乐园构想": page_paradise,
     "活动大厅": page_event,
     "设置": page_setting,
     "换装": page_dress,
@@ -100,6 +102,7 @@ page_ability.link("esc", page_main)
 page_photo.link("esc", page_main)
 
 page_monthly_pass.link("esc", page_main)
+page_paradise.link("esc", page_main)
 
 page_event.link('esc', page_main)
 

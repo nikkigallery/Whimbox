@@ -251,6 +251,12 @@ AreaMonthlyPassTab1 = Area(anchor=ANCHOR_TOP_CENTER)
 TextMonthlyPassTab1 = Text("旅行秘宝", cap_area=AreaMonthlyPassTab1)
 AreaMonthlyPassTab2 = Area(anchor=ANCHOR_TOP_CENTER)
 TextMonthlyPassTab2 = Text("旅行任务", cap_area=AreaMonthlyPassTab2)
+AreaMonthlySwitch = Area(bounds=(0, 930, 320, 1040), anchor=ANCHOR_BOTTOM_LEFT)
+TextMonthlyToParadise = Text("乐园构想", cap_area=AreaMonthlySwitch)
+TextMonthlyToTravel = Text("奇迹之旅", cap_area=AreaMonthlySwitch)
+AreaParadiseTaskTab = Area(bounds=(860, 0, 1080, 100), anchor=ANCHOR_TOP_CENTER)
+TextParadiseTaskTab = Text("乐园纪事", cap_area=AreaParadiseTaskTab)
+AreaParadiseAward = Area(bounds=(1400, 875, 1760, 1025), anchor=ANCHOR_BOTTOM_RIGHT)
 
 # 奇迹之冠
 AreaMiraCrownOverview = Area(anchor=ANCHOR_CENTER)
