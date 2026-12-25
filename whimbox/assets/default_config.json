@@ -166,7 +166,7 @@
         },
         "step_monthly_pass": {
             "value": "true",
-            "description": "领取奇迹之旅奖励"
+            "description": "领取奇迹之旅和乐园构想"
         }
     },
     "OneDragonCustomSteps": {
