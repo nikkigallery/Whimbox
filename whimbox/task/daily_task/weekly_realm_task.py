@@ -10,6 +10,7 @@ from whimbox.ui.ui import ui_control
 from whimbox.interaction.interaction_core import itt
 from whimbox.ui.ui_assets import *
 from whimbox.common.utils.ui_utils import *
+from whimbox.task.daily_task.energy_count import cancel_if_energy_shortage
 
 
 def _load_realm_options():
@@ -88,6 +89,8 @@ class WeeklyRealmTask(TaskTemplate):
             return False
         else:
             itt.delay(0.5, comment="等待窗口弹出")
+            if cancel_if_energy_shortage(self):
+                return STEP_NAME_FINISH
             if not wait_until_appear_then_click(ButtonHuanjingConfirm):
                 self.log_to_gui("未找到注入能量按钮", is_error=True)
                 wait_until_appear_then_click(ButtonHuanjingCancel)
@@ -123,6 +126,8 @@ class WeeklyRealmTask(TaskTemplate):
         if skip_get_award():
             self.log_to_gui(f"{level_name}完成")
             return True
+        elif cancel_if_energy_shortage(self):
+            return STEP_NAME_FINISH
         else:
             raise Exception("领取奖励失败")
 
@@ -143,7 +148,7 @@ class WeeklyRealmTask(TaskTemplate):
                 logger.warning(f"{realm_name}快速挑战异常: {exc}")
                 self.log_to_gui(f"{realm_name}快速挑战异常，继续检查其他周本", is_error=True)
                 completed = False
-            if self.bless_sparkle_full:
+            if completed == STEP_NAME_FINISH or self.bless_sparkle_full:
                 return STEP_NAME_FINISH
             recover_page = not completed
             newly_completed += int(completed)

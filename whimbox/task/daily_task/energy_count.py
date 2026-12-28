@@ -12,9 +12,14 @@ from whimbox.api.ocr_rapid import ocr
 from whimbox.common.cvars import ANCHOR_CENTER
 from whimbox.common.logger import logger
 from whimbox.common.utils.asset_utils import AnchorPosi
+from whimbox.common.utils.img_utils import add_padding
 from whimbox.common.utils.ui_utils import wait_until_appear, wait_until_appear_then_click
 from whimbox.interaction.interaction_core import itt
-from whimbox.ui.ui_assets import ButtonBlessHuanjingNumMax, ButtonJihuaNumConfirm, ButtonJihuaNumMax
+from whimbox.task.task_template import STATE_TYPE_FAILED, TaskTemplate
+from whimbox.ui.ui_assets import (
+    ButtonBlessHuanjingNumMax, ButtonHuanjingCancel, ButtonHuanjingConfirm,
+    ButtonJihuaNumConfirm, ButtonJihuaNumMax,
+)
 
 
 _JIHUA_COUNT_AREA = AnchorPosi(892, 446, 1038, 492, anchor=ANCHOR_CENTER)
@@ -148,6 +153,25 @@ def _select_jihua_count_by_energy(target_energy: int, fallback_count: int) -> No
         current = nxt
         if current == desired:
             break
+
+
+def cancel_if_energy_shortage(task: TaskTemplate) -> bool:
+    """仅识别试炼弹窗右侧按钮，避免误读上方能量说明。返回 True 时结束当前子任务。"""
+    if task.need_stop():
+        return True
+    button = itt.capture(anchor_posi=ButtonHuanjingConfirm.cap_posi)
+    if button is None or not button.size:
+        return task.need_stop()
+    text = ocr.get_all_texts(add_padding(button, 50), mode=1)
+    if "补充活跃能量" not in "".join((text or "").split()):
+        return False
+
+    # 补充和注入共用按钮位置。只点取消，不消耗道具，也不重试同一次挑战。
+    message = "活跃能量不足，跳过本次试炼"
+    if not wait_until_appear_then_click(ButtonHuanjingCancel):
+        message += "，未能关闭试炼奖励弹窗"
+    task.update_task_result(status=STATE_TYPE_FAILED, message=message)
+    return True
 
 
 def select_energy_count(count: int | str, *, material: bool = False) -> None:
