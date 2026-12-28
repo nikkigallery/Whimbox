@@ -7,7 +7,7 @@ from whimbox.common.utils.ui_utils import *
 from whimbox.common.cvars import DEBUG_MODE
 from whimbox.config.config import global_config
 from whimbox.common.keybind import keybind
-from whimbox.task.daily_task.energy_count import select_energy_count
+from whimbox.task.daily_task.energy_count import cancel_if_energy_shortage, select_energy_count
 from whimbox.task.daily_task.trial_selection import retry_missing_quick_play, select_trial_level
 
 class BlessTask(TaskTemplate):
@@ -57,6 +57,8 @@ class BlessTask(TaskTemplate):
                 time.sleep(0.2)
             else:
                 self.log_to_gui("debug下，不消耗所有能量，为了能多测几次")
+        if cancel_if_energy_shortage(self):
+            return STEP_NAME_FINISH
         if not wait_until_appear_then_click(ButtonHuanjingConfirm):
             self.update_task_result(status=STATE_TYPE_FAILED, message="未找到注入能量按钮")
             wait_until_appear_then_click(ButtonHuanjingCancel)
@@ -85,6 +87,8 @@ class BlessTask(TaskTemplate):
     def step5(self):
         if skip_get_award():
             self.update_task_result(message="祝福闪光幻境完成")
+        elif cancel_if_energy_shortage(self):
+            return STEP_NAME_FINISH
         else:
             self.update_task_result(status=STATE_TYPE_FAILED, message="领取祝福闪光幻境奖励失败")
     
